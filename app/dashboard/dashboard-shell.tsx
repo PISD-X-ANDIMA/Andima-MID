@@ -1,68 +1,34 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { Text, LanguageSwitcher as BaseLanguageSwitcher, useUiText } from '@/components/language';
+import { useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { trackActivityAndWait } from '@/query/activity';
+import { Bell, ChevronDown, LayoutGrid, Menu } from 'lucide-react';
+import { NeonMidPreview } from './neon-preview-context';
 
 type DashboardShellProps = {
-  activePage: 'dashboard' | 'sales-performance' | 'issue-board';
+  activePage: 'dashboard' | 'sales-performance' | 'issue-board' | 'profile';
   headerActions?: ReactNode;
+  fitViewport?: boolean;
   children: ReactNode;
 };
 
-/* SVG ICONS UNTUK SIDEBAR & HEADER */
-function AccountIcon() {
-  return (
-    <svg viewBox="0 0 24 24" style={{ width: "20px", height: "20px", flexShrink: 0, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}>
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <circle cx="12" cy="9" r="3" />
-      <path d="M7 19c.7-3 2.4-4.5 5-4.5s4.3 1.5 5 4.5" />
-    </svg>
-  );
+type MidMenuKey = 'dashboard' | 'salesPerformance' | 'issueBoard';
+
+interface SubMenuItem {
+  key: MidMenuKey;
+  name: string;
+  href: string;
 }
 
-function ActivityIcon() {
-  return (
-    <svg viewBox="0 0 24 24" style={{ width: "20px", height: "20px", flexShrink: 0, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}>
-      <circle cx="7" cy="8" r="3" />
-      <circle cx="17" cy="8" r="3" />
-      <path d="M2.5 19c.5-3 2-4.5 4.5-4.5S11 16 11.5 19" />
-      <path d="M12.5 19c.5-3 2-4.5 4.5-4.5s4 1.5 4.5 4.5" />
-    </svg>
-  );
-}
-
-function ClipboardIcon() {
-  return (
-    <svg viewBox="0 0 24 24" style={{ width: "20px", height: "20px", flexShrink: 0, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}>
-      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-      <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
-      <path d="M9 12h6" />
-      <path d="M9 16h6" />
-    </svg>
-  );
-}
-
-function ChevronDownIcon({ isOpen }: { isOpen?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      style={{
-        width: "14px",
-        height: "14px",
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: 2,
-        strokeLinecap: "round",
-        strokeLinejoin: "round",
-        transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-        transition: "transform 0.2s ease"
-      }}
-    >
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  );
-}
+const defaultMidMenus: SubMenuItem[] = [
+  { key: 'dashboard', name: 'Dashboard', href: '/dashboard' },
+  { key: 'salesPerformance', name: 'Sales Performance', href: '/dashboard/sales-performance' },
+  { key: 'issueBoard', name: 'Issue Board', href: '/dashboard/issue-board' },
+];
 
 /* PEMETAAN UUID JABATAN KE NAMA TAMPILAN */
 const positionLabels: Record<string, string> = {
@@ -76,63 +42,356 @@ const positionLabels: Record<string, string> = {
 
 type HeaderProfile = { name: string; position: string };
 const guestProfile: HeaderProfile = { name: 'Guest', position: 'Belum login' };
+let lastHeaderProfile: { userId: string; profile: HeaderProfile } | null = null;
 
-export default function DashboardShell({ activePage, headerActions, children }: DashboardShellProps) {
-  const [signingOut, setSigningOut] = useState(false);
-  const [logoutError, setLogoutError] = useState('');
-  const [profile, setProfile] = useState<HeaderProfile>({ name: 'Memuat…', position: '' });
-  const [isMenuOpen, setIsMenuOpen] = useState<boolean>(true);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-
-
-async function handleLogout() {
-  if (signingOut) return;
-
-  setSigningOut(true);
-  setLogoutError('');
-
-  try {
-    window.location.href = '/logout';
-  } catch (error) {
-    console.error('Gagal keluar dari dashboard:', error);
-    setLogoutError('Gagal keluar dari dashboard. Silakan coba lagi.');
-    setSigningOut(false);
-  }
+function getJakartaDateString(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
+const breadcrumbLabels: Record<DashboardShellProps['activePage'], string> = {
+  dashboard: 'Dashboard',
+  'sales-performance': 'Sales Performance',
+  'issue-board': 'Issue Board',
+  profile: 'Profil pengguna',
+};
+
+function MidHeaderBell({ count = 0 }: { count?: number }) {
+  return (
+    <div
+      className="relative flex size-[34px] shrink-0 items-center justify-center rounded-full text-slate-600"
+      aria-hidden="true"
+    >
+      <Bell className="h-[18px] w-[18px] text-slate-600" strokeWidth={2} />
+      {count > 0 && (
+        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e11d48] px-1 text-[10px] font-bold leading-none text-white shadow-2xs">
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function MidPillLanguageSwitcher() {
+  return <BaseLanguageSwitcher />;
+}
+
+export function Sidebar({
+  onHide,
+  onLogout,
+  positionLabel = 'Pengguna',
+  signingOut = false,
+  logoutError = '',
+}: {
+  onHide?: () => void;
+  onLogout?: () => void;
+  positionLabel?: string;
+  signingOut?: boolean;
+  logoutError?: string;
+} = {}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const t = useUiText();
+
+  const [midOpen, setMidOpen] = useState(true);
+  const [localSigningOut, setLocalSigningOut] = useState(false);
+
+  const currentPath = pathname.replace(/\/+$/, '');
+  const isBusy = signingOut || localSigningOut;
+
+  const handleNavClick = () => {
+    if (onHide && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      onHide();
+    }
+  };
+
+  const handleLogoutClick = async () => {
+    if (onLogout) {
+      onLogout();
+      return;
+    }
+
+    if (localSigningOut) return;
+    setLocalSigningOut(true);
+
+    try {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      try {
+        localStorage.removeItem('andima_user');
+      } catch (error) {
+        console.error(error);
+      }
+      router.push('/login');
+    } finally {
+      setLocalSigningOut(false);
+    }
+  };
+
+  return (
+    <aside
+      aria-label="Main Navigation"
+      className="flex h-full w-[260px] max-w-[85vw] flex-col justify-between bg-[#0F2342] text-white select-none shadow-xl font-sans"
+    >
+      <div>
+        {/* Brand Header */}
+        <div className="flex items-center gap-3 px-4 pt-6 pb-5">
+          <img
+            src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Logo-ANDIMA-wzx4gpZx20EFE5IYcH3jqabixELIo3.png"
+            alt="Andima Logo"
+            className="h-10 w-12 shrink-0 object-contain drop-shadow"
+          />
+          <div className="flex flex-col">
+            <span className="text-[20px] font-bold tracking-[-0.5px] leading-[28px] text-white">
+              ANDIMA
+            </span>
+            <span className="text-[12px] font-normal leading-[16px] text-[rgba(217,226,252,0.8)]">
+              Logistics Suite
+            </span>
+          </div>
+        </div>
+
+        {/* Main Nav Container */}
+        <nav className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
+          {/* MID Dropdown Header Button */}
+          <button
+            type="button"
+            onClick={() => setMidOpen((value) => !value)}
+            className="flex h-[40px] w-full items-center justify-between rounded-[8px] !bg-[#0550d7] hover:!bg-[#0446b8] px-3 text-[14px] font-medium tracking-[0.07px] !text-white shadow-sm transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <LayoutGrid className="h-[18px] w-[18px] shrink-0 text-white" />
+              <span className="truncate text-left text-white">MID</span>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-white transition-transform duration-200 ${
+                midOpen ? 'rotate-0' : '-rotate-90'
+              }`}
+            />
+          </button>
+
+          {midOpen && (
+            <div className="mt-2.5">
+              {/* Active Position / Role Subheading (non-clickable) */}
+              <div className="flex h-[40px] w-full items-center rounded-[8px] !bg-[#b0c6d4] px-3 text-[14px] font-medium !text-[#45556c] select-none">
+                <span className="truncate">
+                  <Text dynamic>{positionLabel}</Text>
+                </span>
+              </div>
+
+              {/* Submodule Tree */}
+              <div className="ml-4 mt-2 border-l border-white/20 pl-2.5 space-y-1">
+                {defaultMidMenus.map((item) => {
+                  const normalizedHref = item.href.replace(/\/+$/, '');
+                  const isActive =
+                    item.key === 'dashboard'
+                      ? currentPath === '/dashboard'
+                      : currentPath === normalizedHref ||
+                        currentPath.startsWith(`${normalizedHref}/`);
+
+                  return (
+                    <Link
+                      key={item.key}
+                      href={item.href}
+                      onClick={handleNavClick}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`flex h-[36px] items-center rounded-[8px] px-3 text-[14px] transition-colors ${
+                        isActive
+                          ? '!bg-[#b0c6d4] font-medium !text-[#45556c]'
+                          : '!bg-transparent font-normal !text-white hover:!bg-white/10'
+                      }`}
+                    >
+                      {isActive && (
+                        <span className="mr-2 size-[6px] shrink-0 rounded-full !bg-[#069494]" />
+                      )}
+                      <span className="truncate">
+                        <Text>{item.name}</Text>
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </nav>
+      </div>
+
+      {/* Logout Footer */}
+      <div className="px-4 pb-8 pt-3">
+        <button
+          type="button"
+          onClick={() => {
+            void handleLogoutClick();
+          }}
+          disabled={isBusy}
+          aria-label={t('Logout')}
+          className="flex h-[40px] w-full items-center justify-center rounded-full border-2 border-[#d9364f] !bg-transparent hover:!bg-[#d9364f] text-[16px] font-medium !text-[#d9364f] hover:!text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9364f] cursor-pointer disabled:opacity-60"
+        >
+          <span>
+            <Text dynamic>{isBusy ? 'Keluar…' : 'Logout'}</Text>
+          </span>
+        </button>
+        {logoutError && (
+          <p role="alert" className="mt-2 text-[10px] text-rose-200">
+            <Text dynamic>{logoutError}</Text>
+          </p>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+export default function DashboardShell(props: DashboardShellProps) {
+  const neonSession = useContext(NeonMidPreview);
+  if (neonSession) return <div className="min-w-0">{props.children}</div>;
+  return <SupabaseDashboardShell {...props} />;
+}
+
+function subscribeViewport(callback: () => void) {
+  window.addEventListener('resize', callback);
+  return () => window.removeEventListener('resize', callback);
+}
+function getDesktopViewport() { return window.innerWidth >= 1024; }
+
+function SupabaseDashboardShell({
+  activePage,
+  headerActions,
+  children,
+  fitViewport = false,
+}: DashboardShellProps) {
+  const router = useRouter();
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+  const [profile, setProfile] = useState<HeaderProfile>(() => lastHeaderProfile?.profile ?? { name: 'Memuat…', position: '' });
+  const desktop = useSyncExternalStore(subscribeViewport, getDesktopViewport, () => false);
+  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
+  const isSidebarOpen = sidebarChoice ?? desktop;
+
+
+  async function handleLogout() {
+    if (signingOut) return;
+
+    setSigningOut(true);
+    setLogoutError('');
+
+    // mencatat waktu logout untuk MID usahakan tolong jangan diganggu
+    try {
+      const {
+        data: { session },
+        error,
+      } = await supabase.auth.getSession();
+
+      if (error) {
+        console.error('Gagal mengambil sesi untuk mencatat waktu logout.');
+      } else if (session) {
+        const response = await fetch('/api/login-log/logout', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(4000),
+        });
+
+        const result = (await response.json().catch(() => null)) as {
+          logged?: boolean;
+        } | null;
+
+        if (!response.ok || result?.logged !== true) {
+          console.error('Waktu logout gagal dicatat di Log Login.');
+        }
+      }
+    } catch (error) {
+      console.error('Gagal mencatat waktu logout di Log Login:', error);
+    }
+    // mencatat waktu logout untuk MID usahakan tolong jangan diganggu
+
+    try {
+      await trackActivityAndWait('Logout', 'Keluar dari dashboard MID.');
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      router.replace('/login');
+    } catch (error) {
+      console.error('Gagal kembali ke Landing Page:', error);
+      setLogoutError('Gagal logout. Silakan coba lagi.');
+      setSigningOut(false);
+    }
+  }
 
   useEffect(() => {
     let disposed = false;
     let revision = 0;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || (lastHeaderProfile && session?.user.id !== lastHeaderProfile.userId)) {
+        ++revision;
+        lastHeaderProfile = null;
+        setProfile(guestProfile);
+      }
+    });
+
+    if (typeof window !== 'undefined') {
+      const today = getJakartaDateString();
+      const lastLoginDate = localStorage.getItem('last_login_date');
+
+      if (lastLoginDate && lastLoginDate !== today) {
+        console.warn('Hari telah berganti. Sesi otomatis diakhiri.');
+        localStorage.removeItem('last_login_date');
+        sessionStorage.removeItem('tab-auth');
+        void supabase.auth.signOut().finally(() => {
+          window.location.replace('/login?reason=day_changed');
+        });
+        return () => { disposed = true; ++revision; subscription.unsubscribe(); };
+      }
+
+      if (!lastLoginDate) {
+        localStorage.setItem('last_login_date', today);
+      }
+    }
 
     async function loadProfile(request: number) {
       const isCurrent = () => !disposed && request === revision;
       let fallback = guestProfile;
       try {
-        const { data: { user }, error } = await supabase.auth.getUser();
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
         if (!isCurrent()) return;
         if (error || !user) {
+          lastHeaderProfile = null;
           setProfile(guestProfile);
           return;
         }
 
         const metadataName = user.user_metadata?.full_name;
         fallback = {
-          name: typeof metadataName === 'string' && metadataName.trim() ? metadataName.trim() : user.email || 'Pengguna',
-          position: positionLabels[user.user_metadata?.position_id] || 'Pengguna',
+          name:
+            typeof metadataName === 'string' && metadataName.trim()
+              ? metadataName.trim()
+              : user.email || 'Pengguna',
+          position: positionLabels[user.user_metadata?.position_id] || '',
         };
+        if (lastHeaderProfile?.userId === user.id) fallback = lastHeaderProfile.profile;
         setProfile(fallback);
 
         const query = supabase.from('b2_register').select('full_name, position_id');
         const { data, error: profileError } = await (user.email
           ? query.eq('email', user.email)
-          : query.eq('id', user.id)).maybeSingle();
+          : query.eq('id', user.id)
+        ).maybeSingle();
         if (!isCurrent()) return;
         if (!profileError && data) {
-          setProfile({
+          const resolvedProfile = {
             name: data.full_name?.trim() || fallback.name,
-            position: positionLabels[data.position_id] || fallback.position,
-          });
+            position: positionLabels[data.position_id] || fallback.position || 'Pengguna',
+          };
+          lastHeaderProfile = { userId: user.id, profile: resolvedProfile };
+          setProfile(resolvedProfile);
         }
       } catch {
         if (isCurrent()) setProfile(fallback);
@@ -145,200 +404,173 @@ async function handleLogout() {
     return () => {
       disposed = true;
       ++revision;
+      subscription.unsubscribe();
     };
   }, []);
 
-  // Mengambil kata pertama dari nama lengkap (misal: "Louisa Wedaring" menjadi "Louisa")
-  const firstName = profile.name === 'Memuat…' ? '…' : profile.name.trim().split(/\s+/)[0];
-
-  // Inisial untuk bulatan avatar tetap menggunakan huruf pertama dari nama tersebut
-  const initials = firstName.charAt(0).toUpperCase();
+  const displayName = profile.name === 'Memuat…' ? 'Memuat…' : profile.name.trim() || 'Guest';
+  const initial = displayName.charAt(0).toUpperCase() || 'G';
+  const roleLabel = profile.position || '…';
+  const currentBreadcrumb = breadcrumbLabels[activePage];
+  const breadcrumbs =
+    activePage === 'profile'
+      ? ['MID', currentBreadcrumb]
+      : ['MID', roleLabel, currentBreadcrumb];
 
   return (
-    <main style={{ width: "100vw", height: "100vh", display: "flex", background: "#000", overflow: "hidden", fontFamily: "Arial, Helvetica, sans-serif", margin: 0, padding: 0, boxSizing: "border-box" }}>
+    // FIX: w-screen -> w-full (w-screen ikut menghitung scrollbar, bikin geser horizontal di Windows)
+    <main className="relative flex h-dvh w-full overflow-hidden bg-black m-0 p-0 box-border">
+      {/* FIX: backdrop tampil sampai di bawah lg (1024px) */}
+      {isSidebarOpen && (
+        <div
+          onClick={() => setSidebarChoice(false)}
+          aria-hidden="true"
+          className="fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-[2px] lg:hidden"
+        />
+      )}
 
-      {/* SIDEBAR */}
-      <aside style={{
-        width: isSidebarOpen ? "250px" : "0px", // Ditutup 100% rapat jadi 0px
-        height: "100vh",
-        flexShrink: 0,
-        position: "relative",
-        padding: isSidebarOpen ? "24px 16px" : "0px", // Padding 0 saat ditutup
-        background: "#0f2038",
-        color: "#fff",
-        display: "flex",
-        flexDirection: "column",
-        boxSizing: "border-box",
-        overflow: "visible", // PENTING: Jangan 'hidden' agar tombol bulat melayang tidak terpotong!
-        transition: "width 0.3s cubic-bezier(0.4, 0, 0.2, 1), padding 0.3s ease"
-      }}>
-
-        {/* 🔘 TOMBOL BULAT BIRU MELAYANG UTUH */}
-        <button
-          onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-          style={{
-            position: "absolute",
-            right: "-18px", // Tetap menggantung pas di garis tepi
-            top: "76px",
-            width: "36px",
-            height: "36px",
-            borderRadius: "50%",
-            background: "#055be5",
-            color: "#ffffff",
-            border: "3px solid #0f2038",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.25)",
-            zIndex: 100,
-            transition: "all 0.3s ease",
-          }}
-          aria-label={isSidebarOpen ? "Tutup Sidebar" : "Buka Sidebar"}
-          title={isSidebarOpen ? "Tutup Sidebar" : "Buka Sidebar"}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            style={{
-              width: "18px",
-              height: "18px",
-              fill: "none",
-              stroke: "currentColor",
-              strokeWidth: 2.5,
-              strokeLinecap: "round",
-              strokeLinejoin: "round",
-              transform: isSidebarOpen ? "rotate(0deg)" : "rotate(180deg)",
-              transition: "transform 0.3s ease"
+      {/* FIX: sidebar jadi overlay di HP & tablet, baru "nempel" di layar laptop (lg) */}
+      {isSidebarOpen && (
+        <div className="fixed inset-y-0 left-0 z-40 h-dvh shrink-0 lg:relative">
+          <Sidebar
+            onHide={() => setSidebarChoice(false)}
+            onLogout={() => {
+              void handleLogout();
             }}
-          >
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
+            positionLabel={roleLabel}
+            signingOut={signingOut}
+            logoutError={logoutError}
+          />
+        </div>
+      )}
 
-        {/* HANYA TAMPILKAN KONTEN JIKA SIDEBAR DIBUKA */}
-        {isSidebarOpen && (
-          <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", overflow: "hidden" }}>
-
-            {/* LOGO & TITLE */}
-            <div style={{ display: "flex", alignItems: "center", gap: "12px", paddingBottom: "20px", borderBottom: "1px solid rgba(255,255,255,0.1)", whiteSpace: "nowrap" }}>
-              <div style={{ width: "40px", height: "40px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <img
-                  src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Logo-ANDIMA-wzx4gpZx20EFE5IYcH3jqabixELIo3.png"
-                  alt="Logo ANDIMA"
-                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
-                />
-              </div>
-              <div>
-                <div style={{ color: "#ffffff", fontSize: "16px", fontWeight: 800, letterSpacing: "0.5px" }}>ANDIMA</div>
-                <div style={{ color: "#94a3b8", fontSize: "11px", marginTop: "1px" }}>Logistics Suite</div>
-              </div>
-            </div>
-
-            {/* NAVIGASI MENU */}
-            <nav style={{ display: "flex", flexDirection: "column", gap: "8px", flex: 1, marginTop: "20px" }}>
-              <div>
-                <button
-                  onClick={() => setIsMenuOpen(!isMenuOpen)}
-                  style={{
-                    width: "100%",
-                    height: "44px",
-                    padding: "0 16px",
-                    border: 0,
-                    borderRadius: "10px",
-                    background: "#055be5",
-                    color: "#fff",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    fontSize: "15px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    textAlign: "left",
-                  }}
-                >
-                  <span>Menu Utama</span>
-                  <ChevronDownIcon isOpen={isMenuOpen} />
-                </button>
-
-                {isMenuOpen && (
-                  <div style={{ position: "relative", marginTop: "12px", paddingLeft: "16px" }}>
-                    <div style={{ position: "absolute", left: "6px", top: "0", bottom: "8px", width: "1px", backgroundColor: "rgba(255, 255, 255, 0.2)" }} />
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                      {/* Contoh untuk Dashboard (aktif pakai kotak abu-abu) */}
-                      <Link href="/dashboard" className={`flex items-center gap-3 py-2 px-3 text-sm rounded-xl transition-all ${activePage === 'dashboard' ? 'bg-[#2b3748] text-white border border-slate-600 shadow-sm font-semibold' : 'text-slate-300 hover:text-white hover:bg-white/5'}`}>
-                        <AccountIcon /> <span>Dashboard</span>
-                      </Link>
-
-                      {/* Contoh untuk Sales Performance */}
-                      <Link href="/dashboard/sales-performance" className={`flex items-center gap-3 py-2 px-3 text-sm rounded-xl transition-all ${activePage === 'sales-performance' ? 'bg-[#2b3748] text-white border border-slate-600 shadow-sm font-semibold' : 'text-slate-300 hover:text-white hover:bg-white/5'}`}>
-                        <ActivityIcon /> <span>Sales Performance</span>
-                      </Link>
-
-                      {/* Contoh untuk Issue Board */}
-                      <Link href="/dashboard/issue-board" className={`flex items-center gap-3 py-2 px-3 text-sm rounded-xl transition-all ${activePage === 'issue-board' ? 'bg-[#2b3748] text-white border border-slate-600 shadow-sm font-semibold' : 'text-slate-300 hover:text-white hover:bg-white/5'}`}>
-                        <ClipboardIcon /> <span>Issue Board</span>
-                      </Link>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </nav>
-
-            {/* TOMBOL LOGOUT (Hanya muncul jika sidebar dibuka) */}
+      <section className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden bg-white box-border">
+        {/* TOP BAR / HEADER */}
+        <header className="sticky top-0 z-30 flex min-h-[56px] w-full shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-slate-200 bg-white px-3 sm:px-6 py-2 text-slate-900 shadow-2xs box-border">
+          {/* Left: Hamburger + ANDIMA MID + Divider + Breadcrumbs */}
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
-              onClick={handleLogout}
-              disabled={signingOut}
-              style={{
-                width: "100%", height: "44px", borderRadius: "22px", border: "2px solid #f43f5e", background: "transparent",
-                color: "#f43f5e", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
-                fontSize: "15px", fontWeight: 700, marginTop: "auto", transition: "all 0.2s ease"
-              }}
+              onClick={() => setSidebarChoice(!isSidebarOpen)}
+              aria-label="Toggle navigation"
+              className="flex size-[36px] shrink-0 items-center justify-center rounded-[8px] !bg-[#1565d8] !text-white shadow-xs transition-colors hover:!bg-[#0f52b8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1565d8]/40 cursor-pointer"
             >
-              {signingOut ? 'Keluar…' : 'Logout'}
+              <Menu className="h-[18px] w-[18px] text-white" strokeWidth={2.2} />
             </button>
-            {logoutError && <p role="alert" className="mt-2 text-[10px] text-rose-200">{logoutError}</p>}
-          </div>
-        )}
 
-      </aside>
-
-      {/* MAIN CONTENT AREA */}
-      <section style={{ flex: 1, height: "100vh", background: "#ffffff", display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box" }}>
-
-        {/* TOP BAR / HEADER (TANPA LONCENG, PROFIL DI KANAN ATAS) */}
-        <header style={{ width: "100%", height: "56px", padding: "0 24px", background: "#ffffff", borderBottom: "1px solid #e2e8f0", color: "#0f172a", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, boxSizing: "border-box", gap: "12px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-            <span style={{ fontSize: "13px", fontWeight: 800, color: "#0f172a" }}>ANDIMA MID</span>
-            <span style={{ color: "#cbd5e1" }}>|</span>
-            <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", whiteSpace: "nowrap" }}>
-              {activePage === 'dashboard' ? 'Main Dashboard' : activePage === 'issue-board' ? 'Issue Board' : 'Sales Performance'}
+            <span className="hidden md:inline font-bold text-slate-900 text-[15px] tracking-tight whitespace-nowrap">
+              ANDIMA MID
             </span>
+
+            <span
+              className="hidden md:inline text-slate-300 font-light select-none text-sm mx-1"
+              aria-hidden="true"
+            >
+              |
+            </span>
+
+            {/* Compact breadcrumb (HP & Tablet saat ruang sempit): tampilkan nama halaman aktif saja */}
+            <span className="lg:hidden truncate text-[13px] font-semibold text-[#1565d8]">
+              <Text dynamic>{breadcrumbs[breadcrumbs.length - 1]}</Text>
+            </span>
+
+            {/* Full breadcrumb path (Layar lebar ≥ 1024px): satu baris rapi tanpa wrap */}
+            <nav
+              aria-label="Breadcrumb"
+              className="hidden lg:flex min-w-0 flex-nowrap items-center overflow-hidden text-[13px] font-medium whitespace-nowrap"
+            >
+              {breadcrumbs.map((label, index) => {
+                const isLast = index === breadcrumbs.length - 1;
+                const content =
+                  index === 0 ? (
+                    <Link
+                      href="/dashboard"
+                      className={`truncate no-underline transition-colors ${
+                        isLast
+                          ? 'font-semibold text-[#1565d8]'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {label}
+                    </Link>
+                  ) : (
+                    <span
+                      className={`truncate ${
+                        isLast ? 'font-semibold text-[#1565d8]' : 'text-slate-600'
+                      }`}
+                    >
+                      <Text dynamic>{label}</Text>
+                    </span>
+                  );
+
+                return (
+                  <span
+                    key={`${label}-${index}`}
+                    className={`flex items-center ${isLast ? 'min-w-0' : 'shrink-0'}`}
+                  >
+                    {index > 0 && (
+                      <span className="text-slate-400 mx-1.5 text-xs select-none">/</span>
+                    )}
+                    {content}
+                  </span>
+                );
+              })}
+            </nav>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+          {/* Right: Language Switcher + Divider + Bell + Divider + User Profile */}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3.5">
             {headerActions}
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }} aria-label={`Profil: ${profile.name}, ${profile.position}`} aria-live="polite">
-              <div style={{ width: "28px", height: "28px", borderRadius: "50%", background: "#bbf7d0", color: "#166534", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: 800 }}>
-                {initials}
+
+            <MidPillLanguageSwitcher />
+
+            <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            <MidHeaderBell count={0} />
+
+            <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            <Link
+              href="/profile"
+              aria-label={`Buka profil: ${profile.name}`}
+              aria-live="polite"
+              className="flex items-center gap-2 sm:gap-2.5 rounded-lg no-underline focus-visible:outline-2 focus-visible:outline-[#1565d8]"
+            >
+              <div
+                aria-hidden="true"
+                title={`${displayName} (${roleLabel})`}
+                className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#1565d8] text-[13px] font-bold text-white shadow-xs"
+              >
+                {initial}
               </div>
-              <div style={{ lineHeight: "1.2" }}>
-                <div style={{ fontSize: "11px", fontWeight: 700, color: "#0f172a", maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={profile.name}>
-                  {firstName}
-                </div>
-                <div style={{ fontSize: "9px", color: "#64748b", maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={profile.position}>
-                  {profile.position}
-                </div>
+              <div className="hidden sm:flex flex-col text-left leading-tight">
+                <span
+                  className="max-w-[180px] truncate text-[13px] font-semibold text-slate-900 leading-tight"
+                  title={profile.name}
+                >
+                  {displayName}
+                </span>
+                <span className="text-[11px] font-normal text-slate-400">
+                  <Text dynamic>{roleLabel}</Text>
+                </span>
               </div>
-            </div>
+            </Link>
           </div>
         </header>
 
         {/* KONTEN HALAMAN */}
-        <main style={{ flex: 1, padding: "24px", overflowY: "auto", boxSizing: "border-box", background: "#f1f3fc" }}>
+        {/* FIX: <main> di dalam <main> diganti <div> (HTML invalid) */}
+        <div
+          className={`min-h-0 flex-1 bg-[#f1f3fc] box-border ${
+            activePage === 'dashboard'
+              ? 'overflow-y-auto overflow-x-hidden p-2'
+              : fitViewport
+                ? 'mid-viewport-main overflow-y-auto overflow-x-hidden p-3'
+                : 'overflow-y-auto overflow-x-hidden p-3'
+          }`}
+        >
           {children}
-        </main>
+        </div>
       </section>
     </main>
   );

@@ -1,14 +1,19 @@
 'use client';
 
+import FilterSelect from '@/components/filter-select';
+import DateFilter from '@/components/date-filter';
+import { Text, LanguageInput, useLanguage, useUiText } from '@/components/language';
+import { localizeMonthLabel } from '@/lib/i18n/messages';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { useNeonMidReads } from '@/lib/mid-data-source';
+import { fetchMidReport } from './fetch-mid-report';
 import { ResponsiveContainer, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
 
 type Report = { period_month: string; total_revenue: number | null; total_profit: number | null };
-const rupiah = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 });
 export const monthLabel = (value: string) => new Date(value + 'T00:00:00+07:00').toLocaleDateString('id-ID', { month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
-export function useSalesPerformanceTrend() {
+export function useSalesPerformanceTrend(previewNeon = false, neonSession = false) {
   const [period, setPeriod] = useState('3'); // '3', '6', 'ytd'
   const [selectedYear, setSelectedYear] = useState<string>('2026');
   const [selectedMonth, setSelectedMonth] = useState<string>('2026-05');
@@ -25,6 +30,12 @@ export function useSalesPerformanceTrend() {
     async function loadChart() {
       setChartLoading(true); setChartError(''); setReports([]);
       try {
+        if (neonSession || useNeonMidReads || previewNeon) {
+          const reports = await fetchMidReport<Report[]>('/api/sales-trend-preview', controller.signal, neonSession);
+          if (!controller.signal.aborted) setReports(reports);
+          return;
+        }
+
         const result: Report[] = [];
         for (let offset = 0; ; offset += 500) {
           const { data, error } = await supabase.from('b1_linechart')
@@ -41,10 +52,13 @@ export function useSalesPerformanceTrend() {
     }
     void loadChart();
     return () => controller.abort();
-  }, [reload]);
+  }, [previewNeon, neonSession, reload]);
 
   const latest = reports.at(-1)?.period_month;
   const latestYear = latest?.slice(0, 4);
+  const rangeError = period !== 'range' ? '' : !startDate || !endDate
+    ? 'Pilih tanggal mulai dan tanggal akhir.'
+    : startDate > endDate ? 'Tanggal akhir harus sama atau setelah tanggal mulai.' : '';
 
   // Logika Pemfilteran Data Berdasarkan Jenis Filter yang Dipilih
   const selected = reports.filter((row) => {
@@ -57,7 +71,7 @@ export function useSalesPerformanceTrend() {
       return rowMonth.slice(0, 7) === selectedMonth;
     }
     if (period === 'range') {
-      if (!startDate || !endDate) return true;
+      if (rangeError) return false;
       return rowMonth >= startDate && rowMonth <= endDate;
     }
 
@@ -82,111 +96,143 @@ export function useSalesPerformanceTrend() {
     selectedMonth, setSelectedMonth,
     startDate, setStartDate,
     endDate, setEndDate,
-    selected, data, latestYear, growth, range, chartLoading, chartError, retry: () => setReload((value) => value + 1)
+    selected, data, latestYear, growth, range, rangeError, chartLoading, chartError, retry: () => setReload((value) => value + 1)
   };
 }
 
-export default function SalesPerformanceTrend({ model }: { model: ReturnType<typeof useSalesPerformanceTrend> }) {
+export default function SalesPerformanceTrend({
+    model,
+    compact = true,
+    fitHeight = false,
+    hideDetails = false,
+  }: {
+    model: ReturnType<typeof useSalesPerformanceTrend>;
+    compact?: boolean;
+    fitHeight?: boolean;
+    hideDetails?: boolean;
+  }) {
   const {
     period, setPeriod,
     selectedYear, setSelectedYear,
     selectedMonth, setSelectedMonth,
     startDate, setStartDate,
     endDate, setEndDate,
-    data, latestYear, growth, range, chartLoading, chartError, retry
+    data, growth, range, rangeError, chartLoading, chartError, retry
   } = model;
 
+  const language = useLanguage();
+  const t = useUiText();
+  const localizedMonth = (value: string) => localizeMonthLabel(value, language);
+  const currency = new Intl.NumberFormat(language === 'id' ? 'id-ID' : 'en-GB', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 });
+  const [isPeriodOpen, setIsPeriodOpen] = useState(false);
+
   return (
-    <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h2 id="sales-title" className="font-bold text-slate-800 text-base">Sales Performance Trend</h2>
-            <p className="text-[11px] text-slate-400 mt-1 uppercase tracking-wide">Total profit company sales report periode {range}.</p>
+    <div className={`${!compact && fitHeight ? 'mid-sales-trend ' : ''}bg-white border border-slate-200/80 flex min-w-0 flex-col justify-between ${compact ? 'rounded-xl shadow-2xs h-full p-2' : 'rounded-2xl shadow-xs h-full min-h-0 p-3'}`}>
+        <div className={`flex justify-between shrink-0 ${compact ? 'flex-col lg:flex-row lg:items-center gap-1 mb-0.5' : 'flex-wrap items-start gap-2 mb-2'}`}>
+          <div className={compact ? 'min-w-0' : 'min-w-[180px] flex-1'}>
+            <h2 id="sales-title" className={`${compact ? 'text-[10px] uppercase tracking-wide' : 'text-base'} font-bold text-slate-800`}><Text>Sales Performance Trend</Text></h2>
+            {!hideDetails && <p className={compact ? 'text-[8px] text-slate-400 mt-0.5 uppercase tracking-wide' : 'text-sm text-slate-500 mt-1'}><Text>Total profit company sales report periode </Text><Text>{range}</Text>.</p>}
           </div>
 
           {/* KUMPULAN KONTROL FILTER */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={compact ? 'flex items-center justify-between gap-1 mb-0.5 shrink-0' : 'ml-auto flex max-w-full flex-wrap items-center justify-end gap-2'}>
             {/* 1 DROPDOWN UTAMA */}
-            <select
-              aria-label="Sales report period"
-              value={period}
-              onChange={(event) => setPeriod(event.target.value)}
-              className="bg-white text-slate-700 text-xs font-medium px-3.5 py-2 rounded-xl border border-purple-200 focus:outline-2 focus:outline-purple-500 cursor-pointer shadow-2xs"
-            >
-              <option value="3">Per 3 Bulan</option>
-              <option value="6">Per 6 Bulan</option>
-              <option value="year">Per Tahun</option>
-              <option value="month">Per Bulan</option>
-              <option value="range">Rentang Tanggal</option>
-            </select>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsPeriodOpen(!isPeriodOpen)}
+                className={`${compact ? 'text-[9px] rounded-full py-1' : 'text-sm rounded-lg h-10'} bg-slate-50 font-semibold text-slate-700 border border-[#D9E2EC] px-3 cursor-pointer hover:bg-[#D9E2EC] transition-colors`}
+              >
+                <Text>{{
+                  '3': 'Per 3 Bulan',
+                  '6': 'Per 6 Bulan',
+                  year: 'Per Tahun',
+                  month: 'Per Bulan',
+                  range: 'Rentang Tanggal'
+                }[period]}</Text>
+                <span className="ml-1">▾</span>
+              </button>
+
+              {isPeriodOpen && (
+                <div className="absolute left-0 top-full mt-1 z-50 min-w-full bg-white border border-[#D9E2EC] rounded-lg shadow-md overflow-hidden">
+                  {[
+                    ['3', 'Per 3 Bulan'],
+                    ['6', 'Per 6 Bulan'],
+                    ['year', 'Per Tahun'],
+                    ['month', 'Per Bulan'],
+                    ['range', 'Rentang Tanggal']
+                  ].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setPeriod(value);
+                        setIsPeriodOpen(false);
+                      }}
+                      className={`${compact ? 'text-[9px]' : 'text-sm'} block w-full text-left px-3 py-2 font-semibold text-slate-700 hover:bg-[#D9E2EC] transition-colors`}
+                    >
+                      <Text dynamic>{label}</Text>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* MUNCUL JIKA PILIH 'Per Tahun' */}
             {period === 'year' && (
-              <select
-                value={selectedYear}
-                onChange={(event) => setSelectedYear(event.target.value)}
-                className="bg-white text-slate-700 text-xs font-medium px-3 py-2 rounded-xl border border-purple-200 focus:outline-2 focus:outline-purple-500 cursor-pointer"
-              >
-                <option value="2026">2026</option>
-                <option value="2025">2025</option>
-                <option value="2024">2024</option>
-              </select>
+              <FilterSelect label="Tahun grafik sales performance" value={selectedYear} onChange={setSelectedYear} options={['2026', '2025', '2024'].map((year) => ({ value: year, label: year }))} wrapperClassName={compact ? 'text-[9px]' : 'text-sm'} className={`${compact ? 'text-[9px] rounded-full py-1' : 'text-sm rounded-lg h-10'} bg-slate-50 font-semibold text-slate-700 border border-[#D9E2EC] px-3 shadow-2xs`} />
             )}
 
             {/* MUNCUL JIKA PILIH 'Per Bulan' */}
             {period === 'month' && (
-              <input
+              <LanguageInput
                 type="month"
                 value={selectedMonth}
                 onChange={(event) => setSelectedMonth(event.target.value)}
-                className="bg-white text-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl border border-purple-200 focus:outline-2 focus:outline-purple-500 cursor-pointer"
+                className={`${compact ? 'text-[9px] rounded-full py-1' : 'text-sm rounded-lg h-10'} bg-slate-50 font-semibold text-slate-700 border border-[#D9E2EC] px-3 focus:outline-none shadow-2xs cursor-pointer`}
               />
             )}
 
             {/* MUNCUL JIKA PILIH 'Rentang Tanggal' */}
             {period === 'range' && (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(event) => setStartDate(event.target.value)}
-                  className="bg-white text-slate-700 text-xs font-medium px-2 py-1.5 rounded-lg border border-purple-200 focus:outline-2 focus:outline-purple-500"
-                />
-                <span className="text-xs text-slate-500">s/d</span>
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(event) => setEndDate(event.target.value)}
-                  className="bg-white text-slate-700 text-xs font-medium px-2 py-1.5 rounded-lg border border-purple-200 focus:outline-2 focus:outline-purple-500"
-                />
+              <div className={compact ? 'flex items-center gap-1' : 'flex flex-wrap items-center gap-2'}>
+                <DateFilter id={`sales-${compact ? 'compact' : 'full'}-start-date`} label={t('Tanggal mulai grafik')} value={startDate} onChange={setStartDate} invalid={Boolean(startDate && endDate && rangeError)} describedBy={rangeError ? 'sales-range-message' : undefined} compact={compact} />
+                <span className={`${compact ? 'text-[8px]' : 'text-sm'} text-slate-500`}><Text>s/d</Text></span>
+                <DateFilter id={`sales-${compact ? 'compact' : 'full'}-end-date`} label={t('Tanggal akhir grafik')} value={endDate} onChange={setEndDate} invalid={Boolean(startDate && endDate && rangeError)} describedBy={rangeError ? 'sales-range-message' : undefined} compact={compact} />
               </div>
             )}
           </div>
         </div>
 
-        <div className="flex items-center justify-between mt-6 mb-4 text-[11px] text-slate-500">
-          <span>Profit (dalam juta rupiah)</span><span className="flex items-center gap-2"><i className="h-3 w-3 rounded-sm bg-cyan-500" />Total Profit</span>
+        <div className={`flex items-center justify-between mt-1 mb-1 ${compact ? 'text-[9px]' : 'flex-wrap gap-2 text-sm'} text-slate-500`}>
+          {!hideDetails && <span><Text>Profit (dalam juta rupiah)</Text></span>}<span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-cyan-500" /><Text>Total Profit</Text></span>
         </div>
 
-        <div className="h-64 sm:h-80 my-2" role="group" aria-label={`Sales performance chart, ${range}`}>
-          {chartLoading ? <p role="status">Memuat grafik...</p> : chartError ? <p role="alert" className="text-sm text-red-600">{chartError}</p> : !data.length ? <p className="text-sm text-slate-500">Belum ada data grafik pada periode ini.</p> : (
+        <div className={`w-full ${compact ? fitHeight ? 'min-h-[100px] flex-1 my-1' : 'flex-1 min-h-[85px]' : `h-56 sm:h-64 my-1 shrink-0 ${fitHeight ? 'mid-trend-plot' : ''}`}`} role="group" aria-label={`Sales performance chart, ${range}`}>
+          {chartLoading ? <p role="status"><Text>Memuat grafik...</Text></p> : chartError ? <p role="alert" className="text-sm text-red-600"><Text dynamic>{chartError}</Text></p> : rangeError ? <p id="sales-range-message" role="status" className="text-xs text-slate-500"><Text>{rangeError}</Text></p> : !data.length ? <p className="text-sm text-slate-500"><Text>Belum ada data grafik pada periode ini.</Text></p> : (
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-              <LineChart data={data} margin={{ top: 10, right: 20, left: 0, bottom: 0 }} accessibilityLayer>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} tickMargin={8} />
-                <YAxis width={80} tick={{ fontSize: 12, fill: '#64748B' }} tickFormatter={(value: number) => `Rp${value}M`} />
-                <Tooltip formatter={(value) => [rupiah.format(Number(value) * 1000000), 'Total Profit']} />
-                <Line type="monotone" dataKey="profit" name="Total Profit" stroke="#06B6D4" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+              <LineChart
+                data={data}
+                margin={compact ? { top: 5, right: 10, left: -25, bottom: 2 } : { top: 10, right: 20, left: 0, bottom: 5 }}
+                accessibilityLayer
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                <XAxis dataKey="month" tickFormatter={localizedMonth} tick={{ fontSize: compact ? 9 : 12, fill: '#64748B' }} tickMargin={compact ? 2 : 8} />
+                <YAxis width={compact ? 70 : 80} tick={{ fontSize: compact ? 9 : 12, fill: '#64748B' }} tickFormatter={(value: number) => `Rp${value.toLocaleString(language === 'id' ? 'id-ID' : 'en-GB')}${language === 'id' ? ' jt' : ' m'}`} />
+                <Tooltip labelFormatter={(label) => localizedMonth(String(label))} formatter={(value) => [currency.format(Number(value) * 1000000), t('Total Profit')]} />
+                <Line type="monotone" dataKey="profit" name={t('Total Profit')} stroke="#06B6D4" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
               </LineChart>
             </ResponsiveContainer>
           )}
         </div>
 
-        <div className="border-t border-slate-100 pt-3 mt-5" aria-live="polite">
-          <h3 className="text-xs font-semibold text-slate-700">Description</h3>
-          <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">{growth === null ? 'Perbandingan pertumbuhan tersedia jika terdapat minimal dua bulan dengan profit awal bukan nol.' : `Total profit ${growth < 0 ? 'menurun' : growth > 0 ? 'meningkat' : 'berubah'} ${Math.abs(growth).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% selama periode ${range}.`}</p>
-        </div>
-      {chartError && <button type="button" onClick={retry} className="mt-4 text-sm text-blue-600 cursor-pointer">Coba lagi</button>}
+        {!hideDetails && <div className={`border-t border-slate-100 ${compact ? 'pt-1 mt-1' : 'pt-2 mt-1'} shrink-0`} aria-live="polite">
+          {!compact && <h3 className="text-xs font-bold text-slate-700 mb-1"><Text>Description</Text></h3>}
+          <p className={`${compact ? 'text-[8px] truncate leading-tight' : 'text-sm leading-relaxed'} text-slate-500`}>
+            <Text dynamic>{rangeError ? 'Grafik dan ringkasan profit menunggu rentang tanggal yang valid.' : growth === null ? 'Perbandingan pertumbuhan tersedia jika terdapat minimal dua bulan profit.' : `Total profit ${growth < 0 ? 'menurun' : growth > 0 ? 'meningkat' : 'berubah'} ${Math.abs(growth).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% selama periode ${range}.`}</Text>
+          </p>
+        </div>}
+      {chartError && <button type="button" onClick={retry} className="mt-4 text-sm text-blue-600 cursor-pointer"><Text>Coba lagi</Text></button>}
     </div>
   );
 }

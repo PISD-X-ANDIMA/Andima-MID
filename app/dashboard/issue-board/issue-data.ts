@@ -1,3 +1,10 @@
+// lihat kode di baris 100 untuk manggil issue
+
+// jangan hapus import ini
+import { supabase } from '@/lib/supabaseClient';
+// jangan hapus import ini
+
+// kode lama
 export type IssueStatus = 'To Do' | 'In Progress' | 'In Review' | 'Open' | 'Pending' | 'Done';
 export type IssuePriority = 'High' | 'Medium' | 'Low';
 
@@ -87,3 +94,41 @@ export const fallbackIssues: IssueGroups = {
 };
 
 export const issues = [...fallbackIssues.hrms, ...fallbackIssues.crm, ...fallbackIssues.ccr];
+// kode lama
+
+
+// pakai ini untuk memanggil b1_vw_universal_issue
+export type UniversalIssue = {
+  source: string | null;
+  reference_code: string | null;
+  issue: string | null;
+  description: string | null;
+  note: string | null;
+  date: string | null;
+  status: string | null;
+  priority: string | null;
+  due_date: string | null;
+  pic_id: string | null;
+  pic_name: string | null;
+};
+
+export async function fetchUniversalIssues(signal?: AbortSignal) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) return { data: null, error: sessionError };
+  if (!session) return { data: null, error: new Error('Sesi login tidak ditemukan.') };
+
+  try {
+    const response = await fetch('/api/issue-board', {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: 'no-store',
+      signal,
+    });
+    const result = await response.json() as { data?: UniversalIssue[]; error?: string };
+    if (!response.ok) {
+      return { data: null, error: new Error(result.error || 'Gagal memuat Issue Board.') };
+    }
+    return { data: result.data ?? [], error: null };
+  } catch {
+    return { data: null, error: new Error('Tidak dapat terhubung ke API Issue Board.') };
+  }
+}
