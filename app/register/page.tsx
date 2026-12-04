@@ -28,11 +28,14 @@ export default function RegisterPage() {
   const [greeting, setGreeting] = useState<string>('Good Morning');
 
   useEffect(() => {
+    const timer = setTimeout(() => {
       const hour = new Date().getHours();
       if (hour >= 3 && hour < 12) setGreeting('Good Morning');
       else if (hour >= 12 && hour < 17) setGreeting('Good Afternoon');
       else setGreeting('Good Evening');
-    }, []);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
@@ -43,85 +46,103 @@ export default function RegisterPage() {
   const [generalError, setGeneralError] = useState<string>('');
   const [successMessage, setSuccessMessage] = useState<string>('');
 
-  // 1. Pemetaan Prefiks ID berdasarkan ID Departemen
-  const DEPARTMENT_PREFIX_MAP: Record<string, string> = {
-    '72cd470d-216c-48b6-abd9-0cd05a4d8974': 'HCC-HR-MGR', // HRMS
-    'd38c1ed7-abd4-4a57-ab9d-0ba1d396fbfc': 'FAT-BIL',     // CCR / Logistics Ops
-    '8113ab6f-d5cc-4c94-bbf6-e08047931fab': 'IT-DEV',      // IT
-    '1653db5f-2b64-418f-b28b-68cb7b9dae8e': 'DIR-FAT',     // Finance & Tax
-    '97ac5d35-5da2-4f5d-9d36-78500f403cc7': 'COM-CS-MGR',  // CRM / Commercial
+  // // 1. Pemetaan Prefiks ID berdasarkan ID Departemen
+  // const DEPARTMENT_PREFIX_MAP: Record<string, string> = {
+  //   '6e116b24-22fe-4b8f-be7e-2159b99022bd': 'HCC-HR-MGR', // HRMS
+  //   '8113ab6f-d5cc-4c94-bbf6-e08047931fab': 'IT-DEV',      // IT
+  //   '1653db5f-2b64-418f-b28b-68cb7b9dae8e': 'FNC-CS',     // Finance & Tax
+  //   '97ac5d35-5da2-4f5d-9d36-78500f403cc7': 'COM-CS-MGR',  // CRM / Commercial
+  // };
+
+  const POSITION_PREFIX_MAP: Record<string, string> = {
+    // Human Capital & Culture (HCC)
+    '446c8f5a-e923-4668-924d-75e28002fa03': 'HCC-HR-MGR',   // HR Manager
+    '7f6c629b-2300-4229-8c24-9df137c3cff2': 'HCC-HRA',      // Associate Officer
+
+    // IT
+    '265c9357-105c-437c-a244-6897122f17c1': 'IT',           // IT / Information Technology
+
+    // Finance, Accounting & Tax (FAT)
+    '8b14d133-0c6c-4867-a807-373cf462e5fe': 'FAT-ACC-MGR',  // Manager of Accounting
+    '8669bd7b-bad6-497e-8bbd-39039949224a': 'FAT-BIL',      // Accounting Associate
+    'a8be934a-5d25-46cc-94c7-3be79e3ba035': 'FAT-TRS-MGR',  // Cash Manager
+    '67a8e1ba-daa7-4230-9c82-8dfef7e8fd15': 'FAT-TAX-MGR',  // Tax Manager
+    '44f4f4b2-edb9-46c8-933d-9c0dc0fd3646': 'FAT-TAX-ASC',  // Tax Associate (di gambar: FAT-TAX-ASC-001)
+
+    // Commercial / CRM (COM)
+    '2f1901c6-0617-45ba-852f-9556ed957f21': 'COM-FA',       // Field Agent
+    '48e90a83-86bd-4bd9-8b34-0fe7da11cc18': 'COM-CS-MGR',   // Manager of Customer Success
+    'ba43f1eb-7e99-4a85-8471-9d3e54e526b9': 'COM-SA',       // Sales Administration Associate
+    'bc015ef6-0515-4875-a15d-0f38dbf3d2c3': 'COM-SLS',      // Sales Executive (di gambar: COM-SLS-003)
   };
 
   const VALID_POSITION_DEPARTMENTS: Record<string, string> = {
-    '40a8e1f1-0713-4e5d-a7af-061b6e5f495c': 'd38c1ed7-abd4-4a57-ab9d-0ba1d396fbfc', // Freight Forwarding Specialist -> Logistics
-    '96c66ea1-44b6-474f-9410-ad992dd14b93': '72cd470d-216c-48b6-abd9-0cd05a4d8974', // HR Administrator -> Human Resources
+    '446c8f5a-e923-4668-924d-75e28002fa03': '6e116b24-22fe-4b8f-be7e-2159b99022bd', // HR Manager -> Human Capital & Culture
     '265c9357-105c-437c-a244-6897122f17c1': '8113ab6f-d5cc-4c94-bbf6-e08047931fab', // Information Technology -> IT
-    '10da1bac-a6a8-472e-a171-e4984ab768d9': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Accounting Associate -> Finance, Accounting & Tax
-    '58706b7f-950b-4e71-b066-792fbd91424d': '97ac5d35-5da2-4f5d-9d36-78500f403cc7', // Sales Executive -> Commercial
+    'bc015ef6-0515-4875-a15d-0f38dbf3d2c3': '97ac5d35-5da2-4f5d-9d36-78500f403cc7', // Sales Executive -> Commercial, Customer Success Executive -> Cust Success
+    '48e90a83-86bd-4bd9-8b34-0fe7da11cc18': '97ac5d35-5da2-4f5d-9d36-78500f403cc7', // Manager of Customer Success -> Commercial, Customer Success Manager -> Cust Success
+    '2f1901c6-0617-45ba-852f-9556ed957f21': '97ac5d35-5da2-4f5d-9d36-78500f403cc7', // Field Agent -> Commercial
+    '8b14d133-0c6c-4867-a807-373cf462e5fe': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Manager of Accounting -> Finance
+    'a8be934a-5d25-46cc-94c7-3be79e3ba035': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Cash Manager Associate -> Finance
+    '67a8e1ba-daa7-4230-9c82-8dfef7e8fd15': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Tax Manager -> Finance
+    '44f4f4b2-edb9-46c8-933d-9c0dc0fd3646': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Tax Associate -> Finance
+    'ba43f1eb-7e99-4a85-8471-9d3e54e526b9': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Sales Administration Associate -> Customer Success
+    '7f6c629b-2300-4229-8c24-9df137c3cff2': '6e116b24-22fe-4b8f-be7e-2159b99022bd', // Associate Officer -> Human Capital & Culture
+    '8669bd7b-bad6-497e-8bbd-39039949224a': '1653db5f-2b64-418f-b28b-68cb7b9dae8e', // Accounting Associate -> Finance
   };
-  
-  // 2. Daftar Kode Resmi Direktur (Fixed)
-  const DIRECTOR_CODES = [
-    'DIR-FAT-001',
-    'DIR-COM-001',
-    'DIR-HCC-001',
-  ] as const;
 
-  // 3. Fungsi Generate ID Tunggal Tanpa Redundansi
+  const DIRECTOR_POSITION_ID = '4acac2d4-8441-4cd8-bcd3-cf3ce4ca0ee0';
+
+  const DIRECTOR_CODE_BY_DEPARTMENT: Record<string, string> = {
+    '1653db5f-2b64-418f-b28b-68cb7b9dae8e': 'DRT-FAT-001', // Finance
+    '97ac5d35-5da2-4f5d-9d36-78500f403cc7': 'DRT-COM-001', // Commercial
+    '6e116b24-22fe-4b8f-be7e-2159b99022bd': 'DRT-HCC-001', // Human Capital & Culture
+  };
+
+  // 3. Fungsi Generate ID menggunakan RPC Database (Aman dari RLS)
   const generateNextEmployeeId = async (
     selectedDepartmentId: string,
     selectedPositionId: string
   ): Promise<string> => {
-    // A. Jika Posisinya Direktur (0ec333af-8737-413f-adab-841a3067e485)
-    const IS_DIRECTOR = selectedPositionId === '0ec333af-8737-413f-adab-841a3067e485';
+    const IS_DIRECTOR = selectedPositionId === DIRECTOR_POSITION_ID;
 
     if (IS_DIRECTOR) {
-      const { data: dirData, error: dirError } = await supabase
+      const specificDirCode = DIRECTOR_CODE_BY_DEPARTMENT[selectedDepartmentId];
+
+      if (!specificDirCode) {
+        throw new Error('Departemen yang dipilih untuk posisi Direktur tidak memiliki alokasi kode resmi.');
+      }
+
+      const { data: existingDir, error: checkError } = await supabase
         .from('b2_register')
         .select('employee_id')
-        .like('employee_id', 'DIR-%')
-        .order('created_at', { ascending: false })
-        .limit(1);
+        .eq('employee_id', specificDirCode)
+        .maybeSingle();
 
-      if (dirError) throw new Error('Gagal memeriksa ID Direktur: ' + dirError.message);
-      if (!dirData?.length) return DIRECTOR_CODES[0];
+      if (checkError) throw new Error('Gagal memeriksa ketersediaan akun Direktur.');
 
-      const lastDirId = dirData[0].employee_id ?? '';
-      const currentIndex = DIRECTOR_CODES.indexOf(lastDirId as any);
-
-      if (currentIndex !== -1 && currentIndex + 1 < DIRECTOR_CODES.length) {
-        return DIRECTOR_CODES[currentIndex + 1];
+      if (existingDir) {
+        throw new Error(`Pendaftaran gagal: Posisi Direktur untuk departemen ini (${specificDirCode}) sudah memiliki akun terdaftar!`);
       }
-      
-      // Jika kuota kode fixed direktur habis, gunakan fallback AND-
-      return 'AND-0001';
+
+      return specificDirCode;
     }
 
-    // B. Jika Karyawan Biasa: Ambil Prefiks Berdasarkan Departemen
-    const prefix = DEPARTMENT_PREFIX_MAP[selectedDepartmentId] || 'AND';
+    // Karyawan Biasa: Memanggil fungsi RPC PostgreSQL
+    const prefix = POSITION_PREFIX_MAP[selectedPositionId];
 
-    // Cari ID terakhir di DB yang berawalan prefiks departemen tersebut (misal: 'IT-DEV-%')
-    const { data, error } = await supabase
-      .from('b2_register')
-      .select('employee_id')
-      .like('employee_id', `${prefix}-%`)
-      .order('created_at', { ascending: false })
-      .limit(1);
+    if (!prefix) {
+      throw new Error(`Prefiks untuk positionId "${selectedPositionId}" belum terdaftar.`);
+    }
 
-    if (error) throw new Error('Gagal menyiapkan ID registrasi: ' + error.message);
+    const { data: nextId, error: rpcError } = await supabase
+      .rpc('get_next_employee_id', { dept_prefix: prefix });
 
-    // Jika belum ada karyawan di departemen tersebut, mulai dari 001
-    if (!data?.length) return `${prefix}-001`;
+    if (rpcError || !nextId) {
+      throw new Error('Gagal men-generate ID registrasi: ' + (rpcError?.message || 'Unknown error'));
+    }
 
-    // Ambil nomor urut terakhir
-    const lastId = data[0].employee_id ?? '';
-    const regex = new RegExp(`^${prefix}-(\\d+)$`);
-    const match = regex.exec(lastId);
-
-    if (!match) return `${prefix}-001`;
-
-    const nextNumber = Number(match[1]) + 1;
-    return `${prefix}-${String(nextNumber).padStart(3, '0')}`;
+    return nextId;
   };
 
     const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -135,38 +156,40 @@ export default function RegisterPage() {
 
       const errors: FieldErrors = {};
 
-      // Validasi Full Name
       const nameRegex = /^[a-zA-Z\s]+$/;
       if (!fullName.trim()) {
         errors.fullName = 'Full name is required.';
+      } else if (fullName.trim().length > 50) {
+        errors.fullName = 'Full name cannot exceed 50 characters.';
       } else if (!nameRegex.test(fullName.trim())) {
         errors.fullName = 'Full name must contain letters and spaces only.';
       }
 
-      // Validasi Email
       const emailLower = email.trim().toLowerCase();
       if (!email.trim()) {
         errors.email = 'Email address is required.';
+      } else if (email.trim().length > 30) {
+        errors.email = 'Email address cannot exceed 30 characters.';
       } else if (!/^[^\s@]+@andima\.co\.id$/.test(emailLower)) {
         errors.email = 'Email address must use the domain @andima.co.id';
       }
 
-      // Validasi Password
-      const hasLetter = /[a-zA-Z]/.test(password);
-      const hasNumber = /[0-9]/.test(password);
-      const hasSpecialChar =
-        /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
+      const cleanPassword = password ? password.trim() : "";
+      const hasLetter = /[a-zA-Z]/.test(cleanPassword);
+      const hasNumber = /\d/.test(cleanPassword);
+      const hasSpecialChar = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(cleanPassword);
 
       if (!password) {
         errors.password = 'Password is required.';
-      } else if (password.length < 10) {
-        errors.password = 'Password must be at least 10 characters long.';
+      } else if (cleanPassword.length < 8) {
+        errors.password = 'The password must be at least 8 characters long.';
+      } else if (cleanPassword.length > 15) {
+        errors.password = 'Password cannot exceed 15 characters.';
       } else if (!hasLetter || !hasNumber || !hasSpecialChar) {
         errors.password =
           'Password must include letters, numbers, and special characters.';
       }
 
-      // Validasi Phone
       const phoneDigitsOnly = /^\d+$/;
       if (!phone.trim()) {
         errors.phone = 'Phone number is required.';
@@ -176,33 +199,28 @@ export default function RegisterPage() {
         errors.phone = 'Phone number cannot exceed 12 digits.';
       }
 
-      // Validasi Employment Status
       if (!employmentStatus) {
         errors.employmentStatus = 'Please select employment status.';
       }
 
-      // Validasi Position
       if (!positionId) {
         errors.positionId = 'Please select a position.';
       }
 
-      // Validasi Department
       if (!departementId) {
         errors.departementId = 'Please select a department.';
       }
 
-      // --- VALIDASI RELEVANSI POSISI & DEPARTEMEN ---
-      const DIRECTOR_POSITION_ID = '0ec333af-8737-413f-adab-841a3067e485';
+      const DIRECTOR_POSITION_ID_CHECK = '4acac2d4-8441-4cd8-bcd3-cf3ce4ca0ee0';
 
-      if (positionId && departementId && positionId !== DIRECTOR_POSITION_ID) {
-        const expectedDepartmentId = VALID_POSITION_DEPARTMENTS[positionId];
-        if (expectedDepartmentId && expectedDepartmentId !== departementId) {
-          errors.positionId = 'Selected position does not match the department.';
-          errors.departementId = 'Selected department does not match the position.';
-        }
+      if (positionId && departementId && positionId !== DIRECTOR_POSITION_ID_CHECK) {
+      const expectedDepartmentId = VALID_POSITION_DEPARTMENTS[positionId];
+      if (expectedDepartmentId && expectedDepartmentId !== departementId) {
+        errors.positionId = 'Selected position does not match the department.';
+        errors.departementId = 'Selected department does not match the position.';
       }
+    }
 
-      // Kalau validasi gagal
       if (Object.keys(errors).length > 0) {
         setFieldErrors(errors);
         setGeneralError('Please fix the errors below before submitting.');
@@ -213,10 +231,10 @@ export default function RegisterPage() {
       setIsLoading(true);
 
       try {
-        // 1. Generate Employee ID
+        // 1. Generate Employee ID via RPC Database
         const autoEmployeeId = await generateNextEmployeeId(departementId, positionId);
 
-        // 2. Buat akun Supabase Auth (diubah: tangkap data untuk mengambil UUID)
+        // 2. Buat akun Supabase Auth
         const { data: authData, error: authError } = await supabase.auth.signUp({
           email: emailLower,
           password: password,
@@ -232,13 +250,12 @@ export default function RegisterPage() {
           throw new Error('Registration failed: ' + authError.message);
         }
 
-        // Ambil ID user dari auth
         const userId = authData?.user?.id;
         if (!userId) {
           throw new Error('User ID tidak ditemukan setelah pendaftaran auth.');
         }
 
-        // 3. Simpan data ke b2_register (diubah: tambahkan id: userId bertipe UUID)
+        // 3. Simpan data ke b2_register
         const { error: dbError } = await supabase
           .from('b2_register')
           .insert([
@@ -258,14 +275,12 @@ export default function RegisterPage() {
         if (dbError) {
           throw new Error('Gagal menyimpan ke b2_register: ' + dbError.message);
         }
-
-        // 4. Berhasil
         setSuccessMessage(
-          `Registration successful! Your ID is ${autoEmployeeId}. Redirecting to login page...`
+          `Registration successful! Employee ID: ${autoEmployeeId}. Redirecting to SMKI Dashboard...`
         );
 
         setTimeout(() => {
-          router.replace('/login');
+          router.replace('/smki/dashboard');
         }, 1500);
 
       } catch (err: unknown) {
@@ -279,14 +294,12 @@ export default function RegisterPage() {
         setIsLoading(false);
       }
     };
+
   return (
     <main className="relative h-dvh w-full overflow-x-hidden overflow-y-auto bg-[#07111F] text-[#172033] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* CONTAINER FORM REGISTRASI */}
       <div className="w-full min-h-full lg:w-1/2 min-w-0 flex flex-col justify-center p-4 sm:p-8 lg:p-10 relative z-10">
         <div className="w-full max-w-2xl shrink-0 mx-auto p-6 sm:p-9 rounded-3xl bg-gradient-to-b from-white/85 via-white/70 to-white/60 backdrop-blur-2xl border border-white/80 shadow-[0_20px_50px_rgba(7,17,31,0.5),inset_0_2px_4px_rgba(255,255,255,0.9)] relative overflow-hidden">
-        
-        {/* 3. FORM LOGIN CONTAINER */}
-          {/* Greeting */}
+
             <div className="mb-7 text-left relative z-10">
               <h2 className="font-[family-name:var(--font-syne)] text-xl sm:text-2xl font-bold text-[#0D1B2A] tracking-tight">
                 {greeting},
@@ -296,10 +309,8 @@ export default function RegisterPage() {
               </p>
             </div>
 
-          {/* Form */}
           <form onSubmit={handleSubmit} noValidate className="space-y-3.5 sm:space-y-4 w-full relative z-10">
-            
-            {/* Full Name */}
+
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
                 Full Name
@@ -319,7 +330,6 @@ export default function RegisterPage() {
               {fieldErrors.fullName && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.fullName}</p>}
             </div>
 
-            {/* Email Address */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
                 Email Address
@@ -339,7 +349,6 @@ export default function RegisterPage() {
               {fieldErrors.email && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.email}</p>}
             </div>
 
-            {/* Password */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
                 Password
@@ -347,7 +356,7 @@ export default function RegisterPage() {
               <div className="relative w-full">
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Min. 10 chars (letters, numbers, symbols)"
+                  placeholder="Min. 8 chars (letters, numbers, symbols)"
                   value={password}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => {
                     setPassword(e.target.value);
@@ -382,7 +391,6 @@ export default function RegisterPage() {
               {fieldErrors.password && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.password}</p>}
             </div>
 
-            {/* Phone Number */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
                 Phone Number
@@ -402,7 +410,6 @@ export default function RegisterPage() {
               {fieldErrors.phone && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.phone}</p>}
             </div>
 
-            {/* Employment Status */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
                 Employment Status
@@ -424,9 +431,32 @@ export default function RegisterPage() {
               {fieldErrors.employmentStatus && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.employmentStatus}</p>}
             </div>
 
-            {/* Grid Position & Department */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Position */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
+                  Department
+                </label>
+                <select
+                  value={departementId}
+                  onChange={(e: ChangeEvent<HTMLSelectElement>) => {
+                    const newDept = e.target.value;
+                    setDepartementId(newDept);
+                    setPositionId('');
+                    if (fieldErrors.departementId) setFieldErrors((prev) => ({ ...prev, departementId: undefined }));
+                  }}
+                  className={`w-full px-4 py-3 rounded-2xl bg-white/90 text-[#172033] text-sm focus:outline-none border shadow-sm transition-all ${
+                    fieldErrors.departementId ? 'border-red-500 focus:ring-2 focus:ring-red-500/30' : 'border-[#172033]/15 focus:border-[#3B6FF5] focus:ring-2 focus:ring-[#3B6FF5]/30'
+                  }`}
+                >
+                  <option value="">Select Department</option>
+                  <option value="6e116b24-22fe-4b8f-be7e-2159b99022bd">Human Capital & Culture</option>
+                  <option value="8113ab6f-d5cc-4c94-bbf6-e08047931fab">Information Technology</option>
+                  <option value="1653db5f-2b64-418f-b28b-68cb7b9dae8e">Finance, Accounting & Tax</option>
+                  <option value="97ac5d35-5da2-4f5d-9d36-78500f403cc7">Commercial & Customer Success</option>
+                </select>
+                {fieldErrors.departementId && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.departementId}</p>}
+              </div>
+
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
                   Position
@@ -442,45 +472,50 @@ export default function RegisterPage() {
                   }`}
                 >
                   <option value="">Select Position</option>
-                  {/* GANTI DENGAN UUID ASLI DARI TABEL POSISI KAMU */}
-                  <option value="40a8e1f1-0713-4e5d-a7af-061b6e5f495c">Freight Forwarding Specialist</option>
-                  <option value="96c66ea1-44b6-474f-9410-ad992dd14b93">HR Administrator</option>
-                  <option value="265c9357-105c-437c-a244-6897122f17c1">Information Technology</option>
-                  <option value="0ec333af-8737-413f-adab-841a3067e485">Director</option>
-                  <option value="10da1bac-a6a8-472e-a171-e4984ab768d9">Accounting Associate</option>
-                  <option value="58706b7f-950b-4e71-b066-792fbd91424d">Sales Executive </option>
+
+                  {(!departementId ||
+                    departementId === '6e116b24-22fe-4b8f-be7e-2159b99022bd' || // Human Capital & Culture
+                    departementId === '1653db5f-2b64-418f-b28b-68cb7b9dae8e' || // Finance, Accounting & Tax
+                    departementId === '97ac5d35-5da2-4f5d-9d36-78500f403cc7') && ( // Commercial & Customer Success
+                    <option value={DIRECTOR_POSITION_ID}>Director</option>
+                  )}
+
+                  {(!departementId || departementId === '6e116b24-22fe-4b8f-be7e-2159b99022bd') && (
+                    <>
+                    <option value="446c8f5a-e923-4668-924d-75e28002fa03">HR Manager</option>
+                    <option value="7f6c629b-2300-4229-8c24-9df137c3cff2">Associate Officer</option>
+                    </>
+                  )}
+
+                  {(!departementId || departementId === '8113ab6f-d5cc-4c94-bbf6-e08047931fab') && (
+                    <option value="265c9357-105c-437c-a244-6897122f17c1">Information Technology</option>
+                  )}
+
+                  {(!departementId || departementId === '1653db5f-2b64-418f-b28b-68cb7b9dae8e') && (
+                    <>
+                      <option value="8669bd7b-bad6-497e-8bbd-39039949224a">Accounting Associate</option>
+                      <option value="8b14d133-0c6c-4867-a807-373cf462e5fe">Manager of Accounting</option>
+                      <option value="4b7c8e36-f133-4e2b-9b98-c1a1554d1545">Cash Manager</option>
+                      <option value="67a8e1ba-daa7-4230-9c82-8dfef7e8fd15">Tax Manager</option>
+                      <option value="44f4f4b2-edb9-46c8-933d-9c0dc0fd3646">Tax Associate</option>
+                      <option value="a8be934a-5d25-46cc-94c7-3be79e3ba035">Cash Associate</option>
+                      <option value="7539f5e1-5729-423e-bd87-e15a51fae54c">Billing</option>
+                      <option value="ba43f1eb-7e99-4a85-8471-9d3e54e526b9">Sales Administration Associate</option>
+                    </>
+                  )}
+
+                  {(!departementId || departementId === '97ac5d35-5da2-4f5d-9d36-78500f403cc7') && (
+                    <>
+                      <option value="bc015ef6-0515-4875-a15d-0f38dbf3d2c3">Sales Executive</option>
+                      <option value="48e90a83-86bd-4bd9-8b34-0fe7da11cc18">Manager of Customer Success</option>
+                      <option value="2f1901c6-0617-45ba-852f-9556ed957f21">Field Agent</option>
+                    </>
+                  )}
                 </select>
                 {fieldErrors.positionId && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.positionId}</p>}
               </div>
-
-              {/* Department */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#172033] mb-1">
-                  Department
-                </label>
-                <select
-                  value={departementId}
-                  onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-                    setDepartementId(e.target.value);
-                    if (fieldErrors.departementId) setFieldErrors((prev) => ({ ...prev, departementId: undefined }));
-                  }}
-                  className={`w-full px-4 py-3 rounded-2xl bg-white/90 text-[#172033] text-sm focus:outline-none border shadow-sm transition-all ${
-                    fieldErrors.departementId ? 'border-red-500 focus:ring-2 focus:ring-red-500/30' : 'border-[#172033]/15 focus:border-[#3B6FF5] focus:ring-2 focus:ring-[#3B6FF5]/30'
-                  }`}
-                >
-                  <option value="">Select Department</option>
-                  {/* GANTI DENGAN UUID ASLI DARI TABEL DEPARTEMEN KAMU */}
-                  <option value="72cd470d-216c-48b6-abd9-0cd05a4d8974">Human Resources</option>
-                  <option value="d38c1ed7-abd4-4a57-ab9d-0ba1d396fbfc">Logistics & Shipment Operations</option>
-                  <option value="8113ab6f-d5cc-4c94-bbf6-e08047931fab">Information Technology</option>
-                  <option value="1653db5f-2b64-418f-b28b-68cb7b9dae8e">Finance, Accounting & Tax</option>
-                  <option value="97ac5d35-5da2-4f5d-9d36-78500f403cc7">Commercial & Customer Success</option>
-                </select>
-                {fieldErrors.departementId && <p className="text-red-600 text-xs font-semibold mt-1 ml-1">{fieldErrors.departementId}</p>}
-              </div>
             </div>
 
-            {/* Error / Success Banner */}
             {generalError && (
               <div role="alert" className="p-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-600 text-xs sm:text-sm font-semibold">
                 {generalError}
@@ -493,7 +528,6 @@ export default function RegisterPage() {
               </div>
             )}
 
-            {/* Submit Button */}
             <button
               type="submit"
               disabled={isLoading || Boolean(successMessage)}
@@ -507,7 +541,6 @@ export default function RegisterPage() {
             </button>
           </form>
 
-          {/* Login Link */}
           <div className="text-center text-xs sm:text-sm text-[#172033] pt-4 relative z-15 font-medium">
             Already have an account?{' '}
             <Link
@@ -520,30 +553,24 @@ export default function RegisterPage() {
         </div>
       </div>
 
-      {/* 2. BRAND TEXT (TITLE) MENGGUNAKAN FONT SYNE */}
-            <div className="hidden md:flex absolute top-1/2 -translate-y-1/2 right-8 lg:right-16 xl:right-24 z-20 pointer-events-none flex-col items-end text-right max-w-lg">
-              
-              {/* Logo ANDIMA di Luar Frame */}
-              <div className="w-32 sm:w-40 lg:w-48 mb-4">
-                <img
-                  src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Logo-ANDIMA-wzx4gpZx20EFE5IYcH3jqabixELIo3.png"
-                  alt="Logo ANDIMA"
-                  width={400}
-                  height={246}
-                  className="w-full h-auto object-contain drop-shadow-lg"
-                />
-              </div>
-              {/* Frame Transparan #0F2342 */}
-              {/* Frame Transparan dengan Warna #0F2342 */}
-              <h1 className="font-[family-name:var(--font-syne)] text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-md leading-tight">
-                PT. ANDIMA<br />
-                <span className="font-[family-name:var(--font-syne)] text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-md leading-tight">
-                  TRANSPORTINDO
-                </span>
-              </h1>
-          </div>
+      <div className="hidden md:flex absolute top-1/2 -translate-y-1/2 right-8 lg:right-16 xl:right-24 z-20 pointer-events-none flex-col items-end text-right max-w-lg">
+        <div className="w-32 sm:w-40 lg:w-48 mb-4">
+          <img
+            src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Logo-ANDIMA-wzx4gpZx20EFE5IYcH3jqabixELIo3.png"
+            alt="Logo ANDIMA"
+            width={400}
+            height={246}
+            className="w-full h-auto object-contain drop-shadow-lg"
+          />
+        </div>
+        <h1 className="font-[family-name:var(--font-syne)] text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-md leading-tight">
+          PT. ANDIMA<br />
+          <span className="font-[family-name:var(--font-syne)] text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-md leading-tight">
+            TRANSPORTINDO
+          </span>
+        </h1>
+      </div>
 
-      {/* BACKGROUND IMAGE LOGISTICS */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         <img
           src="https://images.unsplash.com/photo-1578575437130-527eed3abbec?q=80&w=1600&auto=format&fit=crop"
@@ -554,6 +581,5 @@ export default function RegisterPage() {
         <div className="absolute inset-0 bg-gradient-to-t from-[#07111F] via-transparent to-transparent pointer-events-none" />
       </div>
     </main>
-
   );
 }
