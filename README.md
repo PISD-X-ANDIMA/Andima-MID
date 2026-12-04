@@ -1,6 +1,6 @@
 # Dokumentasi MID Andima
 
-MID adalah bagian aplikasi Andima yang menyediakan dashboard ringkasan, Sales Performance dan Issue Board. Dokumen ini menjelaskan implementasi MID di workspace **Andima-MID / PISD-B**. Struktur serta fitur pada branch terpisah di repositori Andima-MID dapat berbeda.
+MID adalah bagian aplikasi Andima yang menyediakan dashboard ringkasan, Sales Performance dan Issue Board. Dokumen ini menjelaskan implementasi MID di repositori **PISD-X-ANDIMA/Andima-MID**.
 
 ## Fitur
 
@@ -20,8 +20,8 @@ Data dan menu yang dapat diakses bergantung pada akun, profil, dan kebijakan dat
 ## Instalasi dan menjalankan
 
 ```bash
-git clone https://github.com/MID-B/PISD-B.git
-cd PISD-B
+git clone https://github.com/PISD-X-ANDIMA/Andima-MID.git
+cd Andima-MID
 npm ci
 ```
 
@@ -87,7 +87,7 @@ Endpoint internal utama:
 
 Repository ini belum memiliki baseline Prisma Migrate lengkap atau folder `prisma/migrations`. `prisma generate` hanya menghasilkan client, bukan menjalankan migrasi. Jangan menganggap `prisma migrate deploy`, `db push`, atau kumpulan SQL di repo dapat merekonstruksi database production.
 
-Query read-only `neon/reports/20261203_pemeriksaan_sebelum_pindah.sql` disiapkan untuk membandingkan data antara Supabase dan Neon jika skemanya sesuai. Pada pemeriksaan sebelumnya terdapat perbedaan jumlah issue; angka tersebut perlu diperiksa ulang pada project dan branch aktual sebelum migrasi dinyatakan selesai. Bila perubahan skema memang diperlukan, identifikasi target, siapkan backup dan rollback, uji pada branch terisolasi, dan gunakan koneksi Neon direct/unpooled untuk migrasi. Jangan jalankan skrip percobaan Neon Auth sebagai prasyarat laporan MID.
+Bandingkan data antara Supabase dan Neon pada project dan branch aktual sebelum migrasi dinyatakan selesai. Bila perubahan skema memang diperlukan, identifikasi target, siapkan backup dan rollback, uji pada branch terisolasi, dan gunakan koneksi Neon direct/unpooled untuk migrasi.
 
 ## Pencarian
 
@@ -117,6 +117,5 @@ app/api/                          Endpoint laporan, aktivitas dan terjemahan
 components/                       Komponen bersama, filter dan bahasa
 lib/                              Autentikasi, koneksi database dan helper
 prisma/                           Konfigurasi Prisma Client
-neon/                             SQL dan pemeriksaan manual
 tests/unit/                       Tes dengan mock
 ```
