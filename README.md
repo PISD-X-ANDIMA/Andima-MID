@@ -11,10 +11,37 @@ MID adalah bagian aplikasi Andima yang menyediakan dashboard ringkasan, Sales Pe
 
 Data dan menu yang dapat diakses bergantung pada akun, profil, dan kebijakan database. Tidak semua angka berasal dari tabel atau sistem yang sama.
 
+## Update terbaru: database pindah ke Aiven
+
+Database PostgreSQL MID sekarang memakai **Aiven PostgreSQL**, tidak lagi Neon. Login tetap lewat **Supabase Auth**.
+
+- Koneksi dari server memakai Prisma dengan adapter `pg` (`@prisma/adapter-pg`) dan sertifikat CA Aiven (`POSTGRES_ADAPTER=pg` dan `POSTGRES_CA_CERT`).
+- Nama variabelnya **masih `NEON_DATABASE_URL`** supaya kode lama tidak perlu diubah, tapi isinya URL Aiven. Jangan ganti nama variabelnya.
+- Laporan MID (Dashboard, Sales Performance, Issue Board) dibaca dari Aiven ketika `NEXT_PUBLIC_NEON_MID_READS=1`.
+- Login, logout, heartbeat sesi, dan aktivitas pengguna dicatat ke Aiven (`b3_log_login` dan `b1_activity`) ketika flag aktivitas dan login dinyalakan.
+- Paket baru: `pg` dan `@prisma/adapter-pg`. Setelah `git pull`, jalankan `npm install` atau `npm ci`.
+- `POSTGRES_ADAPTER=neon` masih bisa dipakai untuk kembali ke adapter Neon lama.
+
+Perbaikan tampilan yang ikut di update ini:
+
+- Angka di grafik **Issue Aging** tidak lagi hilang lalu muncul. Animasi batang dimatikan karena halaman menghitung ulang data setiap menit.
+- Dropdown bulan di kalender filter tanggal memakai warna abu-abu aplikasi, tidak lagi biru bawaan browser.
+- Kalender filter tanggal tidak menutup sendiri ketika jendela browser kehilangan fokus, misalnya saat dites dengan Katalon.
+- Filter Issue Board dirapikan: dropdown Status dan Priority sedikit melebar dan jarak antar filter dibagi rata.
+- Angka kartu ringkasan Sales Performance memakai font Poppins tebal, sama dengan Issue Board.
+
+Catatan untuk Katalon: dropdown bulan sekarang **bukan `<select>`**, jadi tidak bisa memakai "Select Option". Pilih bulan dengan 2 klik:
+
+```text
+<id-kalender>-month        buka daftar bulan, contoh issue-start-date-month
+<id-kalender>-month-12     pilih bulan (1 sampai 12)
+<id-kalender>-day-2026-12-09   pilih tanggal
+```
+
 ## Kebutuhan
 
 - Node.js **24.14.1** dan npm **11.11.0** digunakan saat pemeriksaan lokal; Vercel menggunakan Node.js 24.x.
-- Git, akses proyek Supabase, dan akses Neon jika laporan Neon diaktifkan.
+- Git, akses proyek Supabase, dan URL koneksi serta sertifikat CA Aiven PostgreSQL.
 - `psql` hanya diperlukan untuk pemeriksaan atau SQL manual.
 
 ## Instalasi dan menjalankan
@@ -33,16 +60,24 @@ NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 
-# Aktifkan setelah URL dan data Neon pada lingkungan tersebut diverifikasi
+# Database PostgreSQL MID (Aiven). Nama variabel masih NEON_, isinya URL Aiven.
 NEON_DATABASE_URL=
-NEXT_PUBLIC_NEON_MID_READS=0
+POSTGRES_ADAPTER=pg
+POSTGRES_CA_CERT=
+
+# Flag fitur (1 = nyala, 0 = mati)
+NEXT_PUBLIC_NEON_MID_READS=1
+NEXT_PUBLIC_NEON_ACTIVITY_EVENTS=1
+NEXT_PUBLIC_NEON_LOGIN_HISTORY=1
+NEXT_PUBLIC_NEON_ACTIVITY_READS=1
 
 # Opsional: terjemahan teks dinamis
 AZURE_TRANSLATOR_KEY=
 AZURE_TRANSLATOR_REGION=
 ```
 
-Isi nilai dari pengelola lingkungan. Gunakan project development atau branch database terisolasi untuk pengujian. `SUPABASE_SERVICE_ROLE_KEY` dan `NEON_DATABASE_URL` hanya untuk server: jangan dibagikan, ditambahkan awalan `NEXT_PUBLIC_`, atau disimpan di Git.
+Isi nilai dari pengelola lingkungan; contoh lengkapnya ada di `.env.example`. `POSTGRES_CA_CERT` diambil dari console Aiven dan ditulis dalam satu baris, dengan setiap baris baru diganti `
+`. `SUPABASE_SERVICE_ROLE_KEY` dan `NEON_DATABASE_URL` hanya untuk server: jangan ditambahkan awalan `NEXT_PUBLIC_` atau disimpan di Git.
 
 ```bash
 npm run dev
@@ -56,7 +91,7 @@ Buka `http://localhost:3000`, login dengan akun MID yang berwenang, lalu masuk k
 npm run build
 npm run start
 npm run lint
-node --test tests/unit/issue-board.test.mjs tests/unit/issue-language.test.mjs tests/unit/qa-issue-calendar.test.mjs tests/unit/sales-language.test.mjs tests/unit/sales-summary.test.mjs tests/unit/sales-trend.test.mjs
+node --test tests/unit/*.test.mjs
 ```
 
 `npm run start` menjalankan hasil build production. Tes unit memakai mock dan tidak membuktikan data atau izin pada database nyata. Lint project masih memiliki temuan yang belum seluruhnya diperbaiki; jalankan kembali untuk mendapatkan status terbaru.
@@ -66,12 +101,21 @@ node --test tests/unit/issue-board.test.mjs tests/unit/issue-language.test.mjs t
 | Komponen | Peran pada MID |
 | --- | --- |
 | Supabase Auth | Login, sesi, dan validasi identitas pengguna. |
-| Supabase PostgreSQL / Data API | Profil dan sumber data laporan saat jalur Neon belum aktif, serta proses lain yang belum dialihkan. |
-| Neon PostgreSQL | Sumber opsional untuk pembacaan laporan MID melalui endpoint server. |
-| Prisma Client dan adapter Neon | Menjalankan query PostgreSQL dari server ketika jalur Neon dipakai. |
+| Supabase PostgreSQL / Data API | Profil dan proses lain yang belum dialihkan, serta cadangan bila flag Aiven dimatikan. |
+| Aiven PostgreSQL | Database utama MID: laporan dashboard, Sales Performance, Issue Board, log login, dan aktivitas. |
+| Prisma Client dan adapter `pg` | Menjalankan query SQL ke Aiven dari server (`POSTGRES_ADAPTER=pg`). Adapter Neon masih tersedia dengan `POSTGRES_ADAPTER=neon`. |
 | Azure Translator | Layanan opsional untuk terjemahan teks dinamis. |
 
-`NEXT_PUBLIC_NEON_MID_READS=1` mengarahkan pembacaan laporan MID yang mendukungnya ke Neon. Supabase Auth tetap memverifikasi sesi dan hak akses. Flag `NEXT_PUBLIC_` dimasukkan saat build, sehingga perubahan environment memerlukan build dan deployment baru. URL Neon saja tidak menjamin data sudah lengkap, sinkron, atau dapat diakses; verifikasi project, branch, isi data dan hasil laporan dengan akun yang berwenang.
+| Flag | Fungsi |
+| --- | --- |
+| `NEXT_PUBLIC_NEON_MID_READS` | Laporan MID dibaca dari Aiven. |
+| `NEXT_PUBLIC_NEON_ACTIVITY_EVENTS` | Aktivitas pengguna dicatat ke Aiven. |
+| `NEXT_PUBLIC_NEON_LOGIN_HISTORY` | Login, logout, dan heartbeat sesi dicatat ke Aiven. |
+| `NEXT_PUBLIC_NEON_ACTIVITY_READS` | Riwayat aktivitas dan login dibaca dari Aiven saja. |
+
+Supabase Auth tetap memverifikasi sesi dan hak akses. Flag `NEXT_PUBLIC_` dimasukkan saat build, sehingga perubahan environment memerlukan restart `npm run dev` atau build dan deployment baru. Kalau ada masalah dengan Aiven, ubah flag menjadi `0` lalu deploy ulang untuk kembali ke jalur lama.
+
+Database Aiven dipakai bersama tim CRM, CCR, dan HRMS dengan batas sekitar 20 koneksi. Untuk pengguna sedikit masih aman; kalau muncul error koneksi penuh, gunakan connection pool Aiven.
 
 Endpoint internal utama:
 
@@ -80,14 +124,15 @@ Endpoint internal utama:
 | `/api/issue-board` | Membaca data Issue Board. |
 | `/api/sales-trend-preview` | Membaca tren, ringkasan dashboard dan outstanding sesuai parameter laporan. |
 | `/api/require-employee` | Membaca data kebutuhan karyawan; ketersediaannya tidak berarti setiap halaman memanggil endpoint ini. |
-| `/api/activity` dan `/api/login-log/logout` | Mencatat aktivitas dan menangani riwayat logout. |
+| `/api/activity` | Mencatat aktivitas pengguna. |
+| `/api/login-log`, `/api/login-log/heartbeat`, `/api/login-log/logout` | Mencatat login, status sesi aktif, dan logout. |
 | `/api/translate` | Menerjemahkan teks dinamis melalui Azure ketika dikonfigurasi. |
 
 ## Migrasi dan kesesuaian data
 
 Repository ini belum memiliki baseline Prisma Migrate lengkap atau folder `prisma/migrations`. `prisma generate` hanya menghasilkan client, bukan menjalankan migrasi. Jangan menganggap `prisma migrate deploy`, `db push`, atau kumpulan SQL di repo dapat merekonstruksi database production.
 
-Bandingkan data antara Supabase dan Neon pada project dan branch aktual sebelum migrasi dinyatakan selesai. Bila perubahan skema memang diperlukan, identifikasi target, siapkan backup dan rollback, uji pada branch terisolasi, dan gunakan koneksi Neon direct/unpooled untuk migrasi.
+Data Supabase sudah disinkronkan ke Aiven, termasuk log login dan aktivitas yang tertinggal. Data yang masih menunggu tim lain: data KPI dan tiket Issue Board dari HRMS yang masih masuk ke Supabase, serta data eskalasi CCR di Issue Board. Bila perubahan skema diperlukan, siapkan backup dan rollback terlebih dahulu, karena database Aiven dipakai bersama tim lain.
 
 ## Pencarian
 
@@ -102,7 +147,8 @@ Versi berikut berasal dari `package-lock.json` pada workspace ini; dependency le
 | Node.js / npm yang diuji lokal | 24.14.1 / 11.11.0 |
 | Next.js / React / React DOM | 16.3.5 / 19.2.8 / 19.2.8 |
 | Supabase SSR / supabase-js | 0.12.7 / 2.117.3 |
-| Prisma / Prisma Client / adapter Neon | 7.8.0 |
+| Prisma / Prisma Client / adapter Neon / adapter pg | 7.8.0 |
+| pg (driver PostgreSQL) | 8.23.1 |
 | @neon/auth | 0.8.2, untuk jalur percobaan |
 | TypeScript / ESLint | 5.9.3 / 9.39.5 |
 | Tailwind CSS / Recharts / Lucide React | 4.3.3 / 3.10.1 / 1.48.0 |
@@ -115,7 +161,7 @@ app/dashboard/sales-performance/  Halaman dan perhitungan sales
 app/dashboard/issue-board/        Halaman, grafik, dan model issue
 app/api/                          Endpoint laporan, aktivitas dan terjemahan
 components/                       Komponen bersama, filter dan bahasa
-lib/                              Autentikasi, koneksi database dan helper
+lib/                              Autentikasi, koneksi database (lib/neon.ts) dan helper
 prisma/                           Konfigurasi Prisma Client
 tests/unit/                       Tes dengan mock
 ```
