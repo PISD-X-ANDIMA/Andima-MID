@@ -309,6 +309,9 @@ const pairs: [string, string][] = [
   ["Tarik Data Baru HRMS", "Fetch New HRMS Data"], ["Tidak ada antrean karyawan baru di departemen ini.", "There are no new employees in the queue for this department."],
   ["Riwayat Pembuatan Akun", "Account Creation History"], ["Cari nama, ID, email...", "Search name, ID, email..."], ["Menunggu", "Pending"],
   ["Total Akun", "Total Accounts"], ["ID KARYAWAN", "EMPLOYEE ID"], ["NAMA LENGKAP", "FULL NAME"], ["DEPARTEMEN", "DEPARTMENT"], ["POSISI", "POSITION"], ["EMAIL", "EMAIL"], ["STATUS", "STATUS"], ["DIBUAT", "CREATED AT"],
+  ["Total pendapatan", "Total Revenue"], ["Total Beban Biaya", "Total Cost"], ["Rata-rata skor keseluruhan karyawan", "Average employee overall score"], ["Posisi Dibutuhkan", "Required Employee"], ["Posisi yang dibutuhkan perusahaan", "Open positions needed by the company"],
+  ["Rata-rata Skor KPI", "Average KPI Score"], ["Poin", "Points"], ["Dasbor", "Dashboard"], ["Total Akun", "Total Accounts"], ["Juta", "Million"], ["Miliar", "Billion"], ["Mendesak", "Urgent"], ["All Departments", "Semua Departemen"], ["Karyawan dengan ID COM-SLS", "Employee with ID COM-SLS"], ["Total Eksekutif Penjualan", "Total Sales Executive"], ["Pertemuan", "Meeting"],
+  ["Pertemuan Minggu Ini", "Meetings This Week"], ["Jadwal rapat 7 hari ke depan", "Meetings scheduled for the next 7 days"],
 ];
 
 const key = (text: string) => text.replace(/\s+/g, ' ').trim().toLocaleLowerCase();

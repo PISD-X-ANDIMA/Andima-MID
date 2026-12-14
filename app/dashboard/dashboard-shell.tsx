@@ -1,12 +1,12 @@
 'use client';
 
 import { Text, LanguageSwitcher as BaseLanguageSwitcher, useUiText } from '@/components/language';
-import { useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { trackActivityAndWait } from '@/query/activity';
-import { Bell, ChevronDown, LayoutGrid, Menu } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Menu } from 'lucide-react';
 import { NeonMidPreview } from './neon-preview-context';
 
 type DashboardShellProps = {
@@ -62,28 +62,158 @@ const breadcrumbLabels: Record<DashboardShellProps['activePage'], string> = {
   profile: 'Profil pengguna',
 };
 
-function MidHeaderBell({ count = 0 }: { count?: number }) {
+function MidPillLanguageSwitcher() {
+  const [activeLang, setActiveLang] = useState<'EN' | 'ID'>('EN');
+  const [wrapperEl, setWrapperEl] = useState<HTMLDivElement | null>(null);
+
+  const detectLangFromElement = (el: HTMLElement): 'EN' | 'ID' | null => {
+    const attrs = [
+      el.textContent || '',
+      el.getAttribute('aria-label') || '',
+      el.getAttribute('title') || '',
+      el.getAttribute('data-lang') || '',
+      el.getAttribute('data-locale') || '',
+      el.getAttribute('value') || '',
+    ]
+      .join(' ')
+      .trim()
+      .toUpperCase();
+
+    if (!attrs) return null;
+    if (
+      attrs === 'ID' ||
+      attrs.includes('INDONESIA') ||
+      /\bID\b/.test(attrs) ||
+      /\bINDO\b/.test(attrs)
+    ) {
+      return 'ID';
+    }
+    if (
+      attrs === 'EN' ||
+      attrs.includes('ENGLISH') ||
+      /\bEN\b/.test(attrs)
+    ) {
+      return 'EN';
+    }
+    return null;
+  };
+
+  const syncLanguageFromDom = () => {
+    if (!wrapperEl) return;
+
+    const interactiveEls = Array.from(
+      wrapperEl.querySelectorAll<HTMLElement>('button, [role="button"], [aria-pressed], [data-active]')
+    );
+
+    const activeCandidate = interactiveEls.find(
+      (el) =>
+        el.getAttribute('aria-pressed') === 'true' ||
+        el.getAttribute('aria-current') === 'true' ||
+        el.getAttribute('data-active') === 'true' ||
+        el.className.includes('active')
+    );
+
+    if (activeCandidate) {
+      const detected = detectLangFromElement(activeCandidate);
+      if (detected) {
+        setActiveLang(detected);
+        return;
+      }
+    }
+
+    const text = (wrapperEl.textContent || '').trim().toUpperCase();
+    if (text === 'ID' || text.includes('INDONESIA')) {
+      setActiveLang('ID');
+    } else if (text === 'EN' || text.includes('ENGLISH')) {
+      setActiveLang('EN');
+    }
+  };
+
+  useEffect(() => {
+    syncLanguageFromDom();
+    if (!wrapperEl) return;
+
+    const observer = new MutationObserver(() => {
+      syncLanguageFromDom();
+    });
+
+    observer.observe(wrapperEl, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    return () => observer.disconnect();
+  }, [wrapperEl]);
+
+  const triggerLanguage = (target: 'EN' | 'ID') => {
+    setActiveLang(target);
+    if (!wrapperEl) return;
+
+    const candidates = Array.from(
+      wrapperEl.querySelectorAll<HTMLElement>('button, [role="button"], a, span, div')
+    );
+
+    const matched = candidates.find((el) => detectLangFromElement(el) === target);
+    if (matched) {
+      const clickable =
+        matched.closest<HTMLElement>('button, [role="button"], a') || matched;
+      clickable.click();
+      return;
+    }
+
+    const fallbackBtn = wrapperEl.querySelector<HTMLElement>('button, [role="button"]');
+    if (fallbackBtn) {
+      fallbackBtn.click();
+    }
+  };
+
   return (
-    <div
-      className="relative flex size-[34px] shrink-0 items-center justify-center rounded-full text-slate-600"
-      aria-hidden="true"
-    >
-      <Bell className="h-[18px] w-[18px] text-slate-600" strokeWidth={2} />
-      {count > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e11d48] px-1 text-[10px] font-bold leading-none text-white shadow-2xs">
-          {count > 99 ? '99+' : count}
-        </span>
-      )}
+    <div className="relative flex items-center">
+      <div
+        ref={setWrapperEl}
+        aria-hidden="true"
+        className="pointer-events-none fixed -left-[9999px] top-0 h-0 w-0 overflow-hidden opacity-0"
+      >
+        <BaseLanguageSwitcher />
+      </div>
+
+      <div
+        role="group"
+        aria-label="Language switcher"
+        className="inline-flex h-[32px] items-center rounded-full border border-slate-200/90 bg-slate-100 p-0.5 text-[11px] font-bold tracking-wide select-none shadow-2xs"
+      >
+        <button
+          type="button"
+          onClick={() => triggerLanguage('EN')}
+          aria-pressed={activeLang === 'EN'}
+          className={`flex h-full items-center justify-center rounded-full px-2.5 transition-all cursor-pointer ${
+            activeLang === 'EN'
+              ? '!bg-white !text-slate-900 shadow-2xs'
+              : '!bg-transparent !text-slate-400 hover:!text-slate-600'
+          }`}
+        >
+          EN
+        </button>
+        <button
+          type="button"
+          onClick={() => triggerLanguage('ID')}
+          aria-pressed={activeLang === 'ID'}
+          className={`flex h-full items-center justify-center rounded-full px-2.5 transition-all cursor-pointer ${
+            activeLang === 'ID'
+              ? '!bg-white !text-slate-900 shadow-2xs'
+              : '!bg-transparent !text-slate-400 hover:!text-slate-600'
+          }`}
+        >
+          ID
+        </button>
+      </div>
     </div>
   );
 }
 
-function MidPillLanguageSwitcher() {
-  return <BaseLanguageSwitcher />;
-}
-
 export function Sidebar({
-  onHide,
   onLogout,
   positionLabel = 'Pengguna',
   signingOut = false,
@@ -104,12 +234,6 @@ export function Sidebar({
 
   const currentPath = pathname.replace(/\/+$/, '');
   const isBusy = signingOut || localSigningOut;
-
-  const handleNavClick = () => {
-    if (onHide && typeof window !== 'undefined' && window.innerWidth < 1024) {
-      onHide();
-    }
-  };
 
   const handleLogoutClick = async () => {
     if (onLogout) {
@@ -136,7 +260,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Main Navigation"
-      className="flex h-full w-[260px] max-w-[85vw] flex-col justify-between bg-[#0F2342] text-white select-none shadow-xl font-sans"
+      className="flex h-full w-[260px] flex-col justify-between bg-[#0F2342] text-white select-none shadow-xl font-sans"
     >
       <div>
         {/* Brand Header */}
@@ -198,7 +322,6 @@ export function Sidebar({
                     <Link
                       key={item.key}
                       href={item.href}
-                      onClick={handleNavClick}
                       aria-current={isActive ? 'page' : undefined}
                       className={`flex h-[36px] items-center rounded-[8px] px-3 text-[14px] transition-colors ${
                         isActive
@@ -252,12 +375,6 @@ export default function DashboardShell(props: DashboardShellProps) {
   return <SupabaseDashboardShell {...props} />;
 }
 
-function subscribeViewport(callback: () => void) {
-  window.addEventListener('resize', callback);
-  return () => window.removeEventListener('resize', callback);
-}
-function getDesktopViewport() { return window.innerWidth >= 1024; }
-
 function SupabaseDashboardShell({
   activePage,
   headerActions,
@@ -267,11 +384,20 @@ function SupabaseDashboardShell({
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
-  const [profile, setProfile] = useState<HeaderProfile>(() => lastHeaderProfile?.profile ?? { name: 'Memuat…', position: '' });
-  const desktop = useSyncExternalStore(subscribeViewport, getDesktopViewport, () => false);
-  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
-  const isSidebarOpen = sidebarChoice ?? desktop;
+  const [profile, setProfile] = useState<HeaderProfile>(
+    () => lastHeaderProfile?.profile ?? { name: 'Memuat…', position: '' }
+  );
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [enableTransition, setEnableTransition] = useState(false);
 
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      setEnableTransition(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   async function handleLogout() {
     if (signingOut) return;
@@ -312,13 +438,11 @@ function SupabaseDashboardShell({
     // mencatat waktu logout untuk MID usahakan tolong jangan diganggu
 
     try {
-      await trackActivityAndWait('Logout', 'Keluar dari dashboard MID.');
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-      router.replace('/login');
+      await trackActivityAndWait('Register', 'Kembali ke Landing Page dari dashboard MID.');
+      router.push('/landing-page');
     } catch (error) {
       console.error('Gagal kembali ke Landing Page:', error);
-      setLogoutError('Gagal logout. Silakan coba lagi.');
+      setLogoutError('Gagal kembali ke Landing Page. Silakan coba lagi.');
       setSigningOut(false);
     }
   }
@@ -418,31 +542,36 @@ function SupabaseDashboardShell({
       : ['MID', roleLabel, currentBreadcrumb];
 
   return (
-    // FIX: w-screen -> w-full (w-screen ikut menghitung scrollbar, bikin geser horizontal di Windows)
     <main className="relative flex h-dvh w-full overflow-hidden bg-black m-0 p-0 box-border">
-      {/* FIX: backdrop tampil sampai di bawah lg (1024px) */}
-      {isSidebarOpen && (
-        <div
-          onClick={() => setSidebarChoice(false)}
-          aria-hidden="true"
-          className="fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-[2px] lg:hidden"
+      <div
+        onClick={() => setIsSidebarOpen(false)}
+        aria-hidden="true"
+        className={`fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-[2px] lg:hidden ${
+          enableTransition ? 'transition-opacity duration-300' : ''
+        } ${
+          isSidebarOpen
+            ? 'opacity-100 pointer-events-auto'
+            : 'opacity-0 pointer-events-none'
+        }`}
+      />
+      <div
+        className={`fixed inset-y-0 left-0 z-40 h-dvh shrink-0 overflow-hidden lg:relative lg:z-auto ${
+          enableTransition ? 'transition-[width,transform] duration-300 ease-in-out' : ''
+        } ${
+          isSidebarOpen
+            ? 'w-[260px] translate-x-0'
+            : 'w-[260px] -translate-x-full lg:w-0 lg:translate-x-0'
+        }`}
+      >
+        <Sidebar
+          onLogout={() => {
+            void handleLogout();
+          }}
+          positionLabel={roleLabel}
+          signingOut={signingOut}
+          logoutError={logoutError}
         />
-      )}
-
-      {/* FIX: sidebar jadi overlay di HP & tablet, baru "nempel" di layar laptop (lg) */}
-      {isSidebarOpen && (
-        <div className="fixed inset-y-0 left-0 z-40 h-dvh shrink-0 lg:relative">
-          <Sidebar
-            onHide={() => setSidebarChoice(false)}
-            onLogout={() => {
-              void handleLogout();
-            }}
-            positionLabel={roleLabel}
-            signingOut={signingOut}
-            logoutError={logoutError}
-          />
-        </div>
-      )}
+      </div>
 
       <section className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden bg-white box-border">
         {/* TOP BAR / HEADER */}
@@ -451,7 +580,7 @@ function SupabaseDashboardShell({
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
-              onClick={() => setSidebarChoice(!isSidebarOpen)}
+              onClick={() => setIsSidebarOpen((prev) => !prev)}
               aria-label="Toggle navigation"
               className="flex size-[36px] shrink-0 items-center justify-center rounded-[8px] !bg-[#1565d8] !text-white shadow-xs transition-colors hover:!bg-[#0f52b8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1565d8]/40 cursor-pointer"
             >
@@ -468,13 +597,10 @@ function SupabaseDashboardShell({
             >
               |
             </span>
-
-            {/* Compact breadcrumb (HP & Tablet saat ruang sempit): tampilkan nama halaman aktif saja */}
             <span className="lg:hidden truncate text-[13px] font-semibold text-[#1565d8]">
               <Text dynamic>{breadcrumbs[breadcrumbs.length - 1]}</Text>
             </span>
 
-            {/* Full breadcrumb path (Layar lebar ≥ 1024px): satu baris rapi tanpa wrap */}
             <nav
               aria-label="Breadcrumb"
               className="hidden lg:flex min-w-0 flex-nowrap items-center overflow-hidden text-[13px] font-medium whitespace-nowrap"
@@ -518,7 +644,7 @@ function SupabaseDashboardShell({
             </nav>
           </div>
 
-          {/* Right: Language Switcher + Divider + Bell + Divider + User Profile */}
+          {/* Right: Language Switcher + Divider + User Profile */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3.5">
             {headerActions}
 
@@ -526,31 +652,27 @@ function SupabaseDashboardShell({
 
             <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
 
-            <MidHeaderBell count={0} />
-
-            <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
-
             <Link
               href="/profile"
               aria-label={`Buka profil: ${profile.name}`}
               aria-live="polite"
-              className="group flex items-center gap-2 sm:gap-2.5 rounded-lg px-2 py-1.5 no-underline focus-visible:outline-2 focus-visible:outline-[#1565d8]"
+              className="flex items-center gap-2 sm:gap-2.5 rounded-lg no-underline focus-visible:outline-2 focus-visible:outline-[#1565d8]"
             >
               <div
                 aria-hidden="true"
                 title={`${displayName} (${roleLabel})`}
-                className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#1565d8] text-[13px] font-bold text-white shadow-xs transition-colors group-hover:bg-[#0f52b8]"
+                className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#1565d8] text-[13px] font-bold text-white shadow-xs"
               >
                 {initial}
               </div>
               <div className="hidden sm:flex flex-col text-left leading-tight">
                 <span
-                  className="max-w-[180px] truncate text-[13px] font-semibold text-slate-900 leading-tight transition-colors group-hover:text-[#1565d8]"
+                  className="max-w-[180px] truncate text-[13px] font-semibold text-slate-900 leading-tight"
                   title={profile.name}
                 >
                   {displayName}
                 </span>
-                <span className="text-[11px] font-normal text-slate-400 transition-colors group-hover:text-slate-600">
+                <span className="text-[11px] font-normal text-slate-400">
                   <Text dynamic>{roleLabel}</Text>
                 </span>
               </div>
@@ -559,7 +681,6 @@ function SupabaseDashboardShell({
         </header>
 
         {/* KONTEN HALAMAN */}
-        {/* FIX: <main> di dalam <main> diganti <div> (HTML invalid) */}
         <div
           className={`min-h-0 flex-1 bg-[#f1f3fc] box-border ${
             activePage === 'dashboard'
