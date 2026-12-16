@@ -1,10 +1,12 @@
 import 'server-only';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import { IT_DEPARTMENT_ID } from '@/lib/activity';
 import { getLoginDestination } from '@/lib/loginDestination';
 
 export async function checkReportAccess(client: SupabaseClient, token: string, system: 'MID' | 'SMKI') {
   const { data: { user }, error } = await client.auth.getUser(token);
+  // Gangguan jaringan/timeout ke Supabase bukan berarti sesi tidak sah: kirim 503 agar klien mencoba ulang.
+  if (error && (isAuthRetryableFetchError(error) || (error.status ?? 0) >= 500)) return 503;
   if (error || !user) return 401;
 
   const { data: profile, error: profileError } = await client
